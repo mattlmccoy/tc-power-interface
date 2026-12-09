@@ -1,0 +1,45 @@
+{
+  "$comment": "How RFAM Suite runs this version. Read from the installed release; see mattlmccoy/rfam-suite docs/manifest.md.",
+  "id": "tc",
+  "name": "RF generator (CXN)",
+  "step": "sinter",
+  "kind": "operator",
+  "summary": "T&C AG generator control, protection, match tuning and scope logging.",
+  "setup": {
+    "python": "3.12",
+    "uv_project": "backend"
+  },
+  "run": {
+    "argv": [
+      "tcp-serve",
+      "--port",
+      "{port}"
+    ],
+    "cwd": "data",
+    "port": 8010,
+    "health": "/api/health",
+    "ui": "/"
+  },
+  "settings": [
+    {
+      "key": "TCP_SERIAL",
+      "label": "Generator serial port",
+      "arg": "--serial",
+      "help": "Empty runs the built-in simulator. RF output always starts OFF."
+    }
+  ],
+  "busy": [
+    {
+      "url": "/api/status",
+      "path": "controller.telemetry.rf_on",
+      "truthy": true,
+      "label": "RF output is on"
+    },
+    {
+      "url": "/api/status",
+      "path": "recording.active",
+      "truthy": true,
+      "label": "a run is being recorded"
+    }
+  ]
+}
