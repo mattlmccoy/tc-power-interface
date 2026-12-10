@@ -28,6 +28,8 @@ implemented but **opt-in and unproven on the physical unit** — see Safety belo
 | CLIs: `tcp-serve`, `tcp-probe` (read-only), `tcp-monitor` | `backend/.../api/server.py`, `probe.py`, `monitor.py` | run against the simulator |
 | Scope sense-loop logging (Siglent SDS1202X-E via VISA, Vrms/B/f0 per reading) | `backend/.../integration/scope_codec.py`, `tools/scope/capture_replies.py` | tested; hardware-verified 2026-10-07 over LAN (`TCPIP0::192.168.7.50::INSTR`, ~4 Hz in-app, 4–37 ms per waveform read) |
 
+> **Two ways to run it.** Standalone, with this repo's own installer (it runs in the background as a login item), or from the [RFAM Suite](https://github.com/mattlmccoy/rfam-suite) desktop launcher, which installs, starts, stops and updates it alongside the other RFAM tools. Use one or the other on a given computer: clicking Stop in the suite turns this tool's background login item off so the two don't fight over the port.
+
 ## Scope setup
 
 - Use **LAN**: on the scope, Utility → I/O → LAN, set a static IP (here 192.168.7.50). USB works only with libusb on macOS or NI-VISA / a libusb driver on Windows.
