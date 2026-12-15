@@ -13,7 +13,9 @@
     "argv": [
       "tcp-serve",
       "--port",
-      "{port}"
+      "{port}",
+      "--flir-url",
+      "http://127.0.0.1:8000"
     ],
     "cwd": "data",
     "port": 8010,
