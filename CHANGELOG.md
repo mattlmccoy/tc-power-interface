@@ -3,6 +3,11 @@
 TC Power Interface (RF generator, matching network and closed-loop control). Newest first.
 Versions before 0.13.0 predate this repository's history (imported 2026-09-30).
 
+## 0.20.3 (2026-12-15)
+
+### Fixed
+- Under RFAM Suite, T&C starts linked to FLIR (`--flir-url http://127.0.0.1:8000`), so the RF on/off trigger and the FLIR temperature feed work again. The suite had started it without the link.
+
 ## 0.20.2 (2026-11-18)
 
 ### Fixed
