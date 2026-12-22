@@ -22,44 +22,33 @@ def test_bounds_clamp_plan():
     assert p.max_step_w == THERMAL_BOUNDS["max_step_w"][1]  # 50
 
 
-def test_ramp_when_far_below_steps_up_capped():
+def test_ramp_when_far_below():
     cmd = plan_step(
-        temp_c=25, phase=ThermalPhase.RAMP, elapsed_soak_s=0, current_setpoint_w=0, plan=PLAN
+        temp_c=25, phase=ThermalPhase.RAMP, elapsed_soak_s=0, plan=PLAN
     )
     assert cmd.phase == ThermalPhase.RAMP
-    assert 0 < cmd.target_power_w <= PLAN.max_step_w
 
 
-def test_never_exceeds_ceiling():
+def test_approach_phase_just_below_target():
     cmd = plan_step(
-        temp_c=25, phase=ThermalPhase.RAMP, elapsed_soak_s=0, current_setpoint_w=195, plan=PLAN
-    )
-    assert cmd.target_power_w <= PLAN.loop_ceiling_w
-
-
-def test_approach_phase_eases_off_below_target():
-    cmd = plan_step(
-        temp_c=140, phase=ThermalPhase.RAMP, elapsed_soak_s=0, current_setpoint_w=200, plan=PLAN
+        temp_c=140, phase=ThermalPhase.RAMP, elapsed_soak_s=0, plan=PLAN
     )
     assert cmd.phase == ThermalPhase.APPROACH
-    assert cmd.target_power_w < 200
 
 
 def test_soak_then_cool_after_soak_time():
     at = plan_step(
-        temp_c=151, phase=ThermalPhase.APPROACH, elapsed_soak_s=0, current_setpoint_w=80, plan=PLAN
+        temp_c=151, phase=ThermalPhase.APPROACH, elapsed_soak_s=0, plan=PLAN
     )
     assert at.phase == ThermalPhase.SOAK
     done = plan_step(
-        temp_c=151, phase=ThermalPhase.SOAK, elapsed_soak_s=31, current_setpoint_w=80, plan=PLAN
+        temp_c=151, phase=ThermalPhase.SOAK, elapsed_soak_s=31, plan=PLAN
     )
     assert done.phase == ThermalPhase.COOL
-    assert done.target_power_w == 0
 
 
 def test_cool_to_done_below_threshold():
     cmd = plan_step(
-        temp_c=40, phase=ThermalPhase.COOL, elapsed_soak_s=0, current_setpoint_w=0, plan=PLAN
+        temp_c=40, phase=ThermalPhase.COOL, elapsed_soak_s=0, plan=PLAN
     )
     assert cmd.phase == ThermalPhase.DONE
-    assert cmd.target_power_w == 0

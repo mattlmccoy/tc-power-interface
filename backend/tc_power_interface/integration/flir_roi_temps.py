@@ -10,6 +10,7 @@ thread and its HTTP GET is injectable so it is unit-tested without a live FLIR b
 
 from __future__ import annotations
 
+import math
 import threading
 import time
 from collections.abc import Callable
@@ -18,6 +19,10 @@ from typing import Any
 import httpx
 
 from tc_power_interface.control.temperature import TemperatureSample
+
+#: A last poll older than this reads invalid (STALE_S, trust-design spec 2026-09-07): a hung or dead
+#: poll thread must not leave its last temperature standing.
+STALE_S = 2.0
 
 
 def _http_get(url: str, timeout: float) -> dict[str, Any]:
@@ -39,8 +44,8 @@ def select_control_temp(
 
     Returns ``(control_sample, max_c)``. The control sample is invalid (so the loop holds 0 W) when
     the frame is not live, flagged stale, older than ``max_age_ms``, or the named ROI is missing /
-    invalid (saturated) / has a null stat. ``max_c`` (for the independent over-temp safety input) is
-    returned only alongside a trustworthy ROI, else ``None``.
+    invalid (saturated) / has a null or non-finite stat or ``max_c``: without the hottest pixel the
+    over-temperature cutoff is blind. ``max_c`` is ``None`` unless the ROI is trustworthy.
     """
     invalid = TemperatureSample(celsius=0.0, valid=False, ts=recv_ts)
     if not payload.get("live", False) or payload.get("stale", False):
@@ -51,14 +56,13 @@ def select_control_temp(
     roi = next((r for r in payload.get("rois", []) if r.get("name") == roi_name), None)
     if roi is None or not roi.get("valid", False):
         return invalid, None
-    value = roi.get(stat)
-    if value is None:
+    value, max_c = roi.get(stat), roi.get("max_c")
+    if value is None or max_c is None:
         return invalid, None
-    max_c = roi.get("max_c")
-    return (
-        TemperatureSample(celsius=float(value), valid=True, ts=recv_ts),
-        float(max_c) if max_c is not None else None,
-    )
+    value, max_c = float(value), float(max_c)
+    if not (math.isfinite(value) and math.isfinite(max_c)):
+        return invalid, None
+    return TemperatureSample(celsius=value, valid=True, ts=recv_ts, max_c=max_c), max_c
 
 
 def control_status(
@@ -67,7 +71,7 @@ def control_status(
     """WHY there is (or is not) a control temperature, for the operator: ``ok``,
     ``no_roi_selected``,
     ``not_live`` (no camera / stale / old frame), ``roi_not_in_feed`` (the chosen ROI isn't drawn in
-    this FLIR session) or ``roi_invalid`` (saturated / null stat)."""
+    this FLIR session) or ``roi_invalid`` (saturated / null stat or hottest pixel)."""
     if not roi_name:
         return "no_roi_selected"
     rois = payload.get("rois", [])
@@ -84,7 +88,7 @@ def control_status(
         return "not_live"
     if roi is None:
         return "roi_not_in_feed"
-    if not roi.get("valid", False) or roi.get("mean_c") is None:
+    if not roi.get("valid", False) or roi.get("mean_c") is None or roi.get("max_c") is None:
         return "roi_invalid"
     return "ok"
 
@@ -103,6 +107,7 @@ class FlirPollingSource:
         poll_hz: float = 5.0,
         timeout: float = 0.5,
         _get: Callable[[str, float], dict[str, Any]] = _http_get,
+        _clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self.url = url
         self.roi_name = roi_name
@@ -111,6 +116,8 @@ class FlirPollingSource:
         self.timeout = timeout
         self._interval = 1.0 / poll_hz if poll_hz > 0 else 0.2
         self._get = _get
+        self._clock = _clock
+        self._polled_at = _clock()
         self._latest = TemperatureSample(celsius=0.0, valid=False, ts=0.0)
         self.status = "no_feed"  # see control_status(); "no_feed" until the first successful poll
         self.latest_max_c: float | None = None
@@ -165,6 +172,7 @@ class FlirPollingSource:
             status = "no_feed"
         with self._lock:
             self._latest = sample
+            self._polled_at = self._clock()
             self.latest_max_c = max_c
             self.status = status
             if names:  # keep the last known roster if a poll returns none (e.g. a transient error)
@@ -173,6 +181,9 @@ class FlirPollingSource:
 
     def read(self) -> TemperatureSample:
         with self._lock:
+            if self._clock() - self._polled_at > STALE_S:
+                self.status, self.latest_max_c = "no_feed", None
+                return TemperatureSample(celsius=0.0, valid=False, ts=self._latest.ts)
             return self._latest
 
     def start(self) -> None:

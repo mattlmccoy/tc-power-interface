@@ -46,6 +46,9 @@ from tc_power_interface.control.shadow_loop import (
 )
 
 SHOW_CONFIDENCE = 0.3
+#: Honest confidence the temperature loop needs before it may take its gains from the estimate (the
+#: Engage gate, spec §4; the frontend's gates.ts shows the same number).
+ENGAGE_CONFIDENCE = 0.6
 #: How far back the estimate is compared to judge whether it has stopped moving.
 DRIFT_WINDOW_S = 120.0
 #: Relative drift over DRIFT_WINDOW_S that drives the honest confidence to 0 (10 % -> at most 0.5).
@@ -212,6 +215,13 @@ class CockpitObserver:
         if part_roi != self._history_roi:
             self._history.clear()
             self._history_roi = part_roi
+            # Another part: its gains must not come from the old one. The room stays as decided.
+            self._est.reset()
+            if self._ambient is not None:
+                self._est.fix_ambient(self._ambient.t_amb_c)
+            self._drift.reset()
+            self._shadow.reset()
+            self._suggest = None
         if not heating:
             self._heat_since = None
         elif not self._was_heating:
@@ -286,6 +296,11 @@ class CockpitObserver:
             self._history.append((t_s, math.nan, True))
         while self._history and self._history[0][0] < t_s - REST_WINDOW_S:
             self._history.popleft()
+
+    def plant(self) -> PlantEstimate | None:
+        """The estimate, only if it is confident enough to drive with; else None."""
+        e = self._estimate
+        return e if honest_confidence(e, self._drift.drift()) >= ENGAGE_CONFIDENCE else None
 
     def _shadow_block(self) -> dict[str, Any]:
         e, last = self._estimate, self._last

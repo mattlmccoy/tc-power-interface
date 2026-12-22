@@ -20,6 +20,7 @@ class TemperatureSample:
     celsius: float
     valid: bool
     ts: float
+    max_c: float | None = None  # hottest pixel of the control ROI; None = not reported
 
 
 class TemperatureSource(Protocol):

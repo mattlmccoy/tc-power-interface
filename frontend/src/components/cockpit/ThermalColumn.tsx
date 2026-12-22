@@ -8,7 +8,7 @@ import { f1 } from "../../lib/cockpit/format.ts";
 import type { CockpitSample } from "../../lib/cockpit/history.ts";
 import { partRate, tttText } from "../../lib/cockpit/live.ts";
 import { confidenceSentence, roomLine, shadowCard, type RunModeName } from "../../lib/cockpit/shadowText.ts";
-import { tempStatusText } from "../../lib/thermalView.ts";
+import { loopStatusText, tempStatusText } from "../../lib/thermalView.ts";
 
 const fin = (x: number | null | undefined): x is number => x != null && Number.isFinite(x);
 
@@ -20,7 +20,7 @@ export function ThermalColumn({ op, buf }: { op: Operator; buf: CockpitSample[] 
   const sh = th?.shadow;
   const target = op.thermalPlanStatus?.target_c ?? th?.target_c ?? Number.NaN;
   const rate = partRate(buf);
-  const statusText = tempStatusText(th?.temp_status, ctl);
+  const statusText = loopStatusText(th) ?? tempStatusText(th?.temp_status, ctl);
   const live = th?.temp_status === "ok";
   const card = sh ? shadowCard(mode, sh, op.t?.forward_w ?? Number.NaN, target) : null;
   const conf = sh && fin(sh.confidence) ? Math.round(sh.confidence * 100) : null;
@@ -102,7 +102,7 @@ export function ThermalColumn({ op, buf }: { op: Operator; buf: CockpitSample[] 
           sample; it never sends a command.
         </div>
       </div>
-      <div className={`ck-status ${statusText ? "ck-warnc" : "ck-muted"}`}>{statusText ?? "Control temperature is live."}</div>
+      <div className={`ck-status ck-clamp2 ${statusText ? "ck-warnc" : "ck-muted"}`} title={statusText ?? ""}>{statusText ?? "Control temperature is live."}</div>
     </section>
   );
 }

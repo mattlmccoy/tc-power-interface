@@ -4,8 +4,8 @@ This is a **counterfactual advisory overlay**, not a re-simulation: a recording 
 (the temperatures already happened under whatever RF power was actually applied), so the loop cannot
 change the outcome. What it CAN show is, at each recorded instant, what phase the loop would be in
 and what RF setpoint it would command given that temperature. It exercises the exact production
-control path (``ThermalController`` + ``plan_step`` + the PI law), driven by a
-``RecordedTemperatureSource`` instead of the sim model.
+control path (``ThermalController`` + ``plan_step`` + the PI law on a given plant estimate),
+driven by a ``RecordedTemperatureSource`` instead of the sim model.
 """
 
 from __future__ import annotations
@@ -14,6 +14,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
 
+from tc_power_interface.control.plant_estimator import PlantEstimate
 from tc_power_interface.control.safety import SafetyLimits
 from tc_power_interface.control.temperature import RecordedTemperatureSource
 from tc_power_interface.control.thermal_loop import ThermalController, ThermalPlan
@@ -62,12 +63,14 @@ def replay_recorded(
     *,
     plan: ThermalPlan,
     max_forward_w: int,
+    estimate: PlantEstimate,
     rf_on: bool = True,
 ) -> list[ReplayStep]:
     """Run the recorded ``(times_s, celsius)`` trace through the controller; one step per sample."""
     source = RecordedTemperatureSource(times_s, celsius)
     controller = _ReplayController(max_forward_w=max_forward_w, rf_on=rf_on)
-    loop = ThermalController(controller, source, plan=plan, mode="auto")
+    loop = ThermalController(controller, source, plan=plan, mode="auto",
+                             plant=lambda: estimate)
     loop.start()
 
     steps: list[ReplayStep] = []
@@ -86,7 +89,7 @@ def replay_recorded(
                     else float("nan")
                 ),
                 phase=loop.phase.value,
-                commanded_w=round(loop.recommended_w, 1),
+                commanded_w=round(loop.recommended_w or 0.0, 1),
             )
         )
     return steps

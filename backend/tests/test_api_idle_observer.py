@@ -12,6 +12,7 @@ from pathlib import Path
 from fastapi.testclient import TestClient
 
 from tc_power_interface.api.app import create_app
+from tc_power_interface.control.plant_estimator import PlantEstimate
 from tc_power_interface.integration.flir_roi_temps import FlirPollingSource
 
 POLL_S = 0.05
@@ -116,7 +117,9 @@ def test_idle_path_never_actuates_records_or_posts(tmp_path):
         # "none" _may_drive is False anyway, so the controller reports "simulated" (where it drives
         # without RF) — otherwise a mutation that steps the loop from the idle path passes unseen.
         ctrl.backend = "simulated"
+        _configure(c)  # first: the control ROI cannot change while the loop is armed
         thermal = c.app.state.thermal
+        thermal.plant = lambda: PlantEstimate(1.0, 60.0, 0.9, 25.0, 50)
         thermal.mode = "auto"
         thermal.start()
         thermal.arm()
@@ -124,7 +127,6 @@ def test_idle_path_never_actuates_records_or_posts(tmp_path):
         real_tick = thermal.tick
         # No generator polls here, so any loop step would come from the idle path.
         thermal.tick = lambda dt: steps.append(dt) or real_tick(dt)
-        _configure(c)
         observed = []
         cockpit = c.app.state.cockpit
         real_observe = cockpit.observe

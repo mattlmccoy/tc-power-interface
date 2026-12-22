@@ -82,9 +82,16 @@ _COCKPIT_FIELDS = [
     # v0.20 (appended): the run clock's RF-on target and RF-on time so far (blank = no clock set).
     "clock_target_s", "clock_on_s",
 ]
+#: Why the thermal loop did what it did, and the control ROI's hottest pixel (the over-temperature
+#: cutoff's input). APPENDED 2026-12-22. Column -> key in the snapshot's ``thermal`` sub-dict.
+_LOOP_REASON_FIELDS = {
+    "thermal_control_max_c": "control_max_c",
+    "thermal_aborted": "aborted",
+    "thermal_reason": "reason",
+}
 _CSV_FIELDS = [
     *_TELEMETRY_FIELDS, "controller_state", *_THERMAL_FIELDS, *_MATCH_FIELDS, *_SCOPE_FIELDS,
-    "setpoint_w", *_COCKPIT_FIELDS,
+    "setpoint_w", *_COCKPIT_FIELDS, *_LOOP_REASON_FIELDS,
 ]
 #: Long-format sidecar (roi_temps.csv): the telemetry header is fixed at run start but FLIR ROI
 #: names change between sessions, so every ROI is one row per sample here. Unknown mean = blank.
@@ -253,7 +260,7 @@ class TelemetryRecorder:
         row: dict[str, Any] = {k: telemetry.get(k) for k in _TELEMETRY_FIELDS}
         row["controller_state"] = snapshot.get("state")
         thermal = snapshot.get("thermal") or {}
-        for col, key in _THERMAL_FIELDS.items():
+        for col, key in {**_THERMAL_FIELDS, **_LOOP_REASON_FIELDS}.items():
             row[col] = thermal.get(key)
         for key in _MATCH_FIELDS:
             row[key] = telemetry.get(key)

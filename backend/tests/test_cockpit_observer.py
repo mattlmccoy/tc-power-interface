@@ -164,8 +164,8 @@ def test_missing_or_nonfinite_power_counts_as_zero_watts():
         assert sh["plateau_c"] == sh["t_amb_c"]  # 0 W -> plateau is ambient
     obs, t, _, temp = _after_fixture()
     obs.observe(  # forward_w key absent altogether
-        t_s=t + 0.5, telemetry={"rf_on": True}, part_roi="r", part_temp_c=temp, temp_status="ok",
-        roi_temps=[], watch=[], run_id="run1", run_mode=RunMode(mode="target"),
+        t_s=t + 0.5, telemetry={"rf_on": True}, part_roi="freehand_sample", part_temp_c=temp,
+        temp_status="ok", roi_temps=[], watch=[], run_id="run1", run_mode=RunMode(mode="target"),
         target_c=55.0, ceiling_w=200.0,
     )  # fmt: skip
     sh = obs.snapshot()["shadow"]

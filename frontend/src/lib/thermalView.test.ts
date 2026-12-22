@@ -33,3 +33,13 @@ test("tempStatusText says why there is no control temperature (null when it is f
   assert.match(tempStatusText("simulated", null)!, /Simulated/);
   assert.match(tempStatusText(undefined, null)!, /older operator/);
 });
+
+test("loopStatusText shows what the loop did only while it runs or a cutoff is latched", async () => {
+  const { loopStatusText } = await import("./thermalView.ts");
+  const reason = "temperature reading invalid: commanded 0 W, RF still on";
+  assert.equal(loopStatusText({ running: true, aborted: false, reason }), `Loop: ${reason}`);
+  assert.equal(loopStatusText({ running: false, aborted: true, reason: "cutoff" }), "Loop: cutoff");
+  assert.equal(loopStatusText({ running: false, aborted: false, reason }), null); // stopped: stale words
+  assert.equal(loopStatusText({ running: true }), null); // older operator sends no reason
+  assert.equal(loopStatusText(undefined), null);
+});

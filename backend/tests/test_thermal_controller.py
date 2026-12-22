@@ -1,8 +1,11 @@
 """Tests for ThermalController: the arming gate + safety invariants (never enables RF)."""
 
+from tc_power_interface.control.plant_estimator import PlantEstimate
 from tc_power_interface.control.safety import SafetyLimits
 from tc_power_interface.control.temperature import SimulatedThermalSource, TemperatureSample
 from tc_power_interface.control.thermal_loop import ThermalController, ThermalPhase, ThermalPlan
+
+EST = PlantEstimate(k_c_per_w=1.25, tau_s=10.0, confidence=0.9, t_amb_c=25.0, updates=50)
 
 
 class InvalidSource:
@@ -42,8 +45,17 @@ class FakeController:
         }
 
 
+class Camera:
+    """A live camera reading with a hottest pixel, which real hardware needs before it may drive."""
+
+    def read(self) -> TemperatureSample:
+        return TemperatureSample(celsius=30.0, valid=True, ts=0.0, max_c=35.0)
+
+
 def _tc(fake, **kw):
-    return ThermalController(fake, SimulatedThermalSource(), plan=ThermalPlan(), **kw)
+    return ThermalController(
+        fake, SimulatedThermalSource(), plan=ThermalPlan(), plant=lambda: EST, **kw
+    )
 
 
 def test_never_enables_rf():
@@ -84,6 +96,7 @@ def test_setpoint_never_exceeds_ceiling():
 def test_real_backend_advisory_until_armed():
     fake = FakeController(backend="serial", rf_on=True)
     tc = _tc(fake, mode="auto")
+    tc.source = Camera()
     tc.start()
     tc.tick(0.1)
     assert fake.last_setpoint is None  # not armed -> advisory
@@ -95,17 +108,19 @@ def test_real_backend_advisory_until_armed():
 def test_fault_disarms_and_stops_driving():
     fake = FakeController(backend="serial", rf_on=True)
     tc = _tc(fake, mode="auto")
+    tc.source = Camera()
     tc.start()
     tc.arm()
     fake._faulted = True
     tc.tick(0.1)
     assert tc.armed is False
-    assert fake.last_setpoint is None
+    assert fake.last_setpoint == 0  # zeroed once, so clearing the fault does not resume the power
 
 
 def test_rf_off_disarms():
     fake = FakeController(backend="serial", rf_on=True)
     tc = _tc(fake, mode="auto")
+    tc.source = Camera()
     tc.start()
     tc.arm()
     fake._rf_on = False
@@ -113,14 +128,15 @@ def test_rf_off_disarms():
     assert tc.armed is False
 
 
-def test_invalid_temperature_does_not_drive():
-    # An absent/stale reading (celsius=0, valid=False) must NOT be treated as 0 C and ramped from;
-    # the loop backs off to 0 W and never drives the setpoint.
+def test_invalid_temperature_commands_zero_watts():
+    # An absent/stale reading (celsius=0, valid=False) must NOT be treated as 0 C and ramped from.
+    # The generator holds its last setpoint, so the loop has to command 0 W (2026-12-22).
     fake = FakeController(backend="simulated", rf_on=True)
-    tc = ThermalController(fake, InvalidSource(), plan=ThermalPlan(), mode="auto")
+    tc = ThermalController(fake, InvalidSource(), plan=ThermalPlan(), mode="auto",
+                           plant=lambda: EST)
     tc.start()
     tc.tick(0.1)
-    assert fake.last_setpoint is None
+    assert fake.last_setpoint == 0
     assert tc.recommended_w == 0.0
     assert "invalid" in tc.reason.lower()
 
@@ -132,6 +148,7 @@ def test_converges_toward_target_in_sim():
         SimulatedThermalSource(k_heat=0.125, k_cool=0.1),
         plan=ThermalPlan(target_c=150, soak_s=1),
         mode="auto",
+        plant=lambda: EST,
     )
     tc.start()
     for _ in range(2000):
@@ -155,7 +172,8 @@ def test_observe_reads_the_temperature_and_never_commands_power():
     """observe() is the stopped-loop read (no generator polling): it refreshes the temperature and
     can never drive power, even if the loop was started (running + auto + sim drives on tick)."""
     fake = FakeController(backend="simulated", rf_on=True)
-    tc = ThermalController(fake, _FixedSource(42.0), plan=ThermalPlan(), mode="auto")
+    tc = ThermalController(fake, _FixedSource(42.0), plan=ThermalPlan(), mode="auto",
+                           plant=lambda: EST)
     tc.start()
     tc.observe(0.5)
     assert tc.control_temp_c == 42.0

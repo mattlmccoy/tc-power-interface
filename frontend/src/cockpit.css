@@ -121,6 +121,7 @@
 .ck-bar { height: 6px; background: var(--line); border-radius: 3px; overflow: hidden; margin-top: 6px; }
 .ck-bar i { display: block; height: 100%; background: var(--ck-shadow); }
 .ck-status { font-size: 12px; margin-top: 8px; min-height: 2.9em; }
+.ck-status.ck-clamp2 { height: 2.9em; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .ck-ok { color: var(--live); }
 .ck-warnc { color: var(--warn); }
 .ck-muted { color: var(--muted); }

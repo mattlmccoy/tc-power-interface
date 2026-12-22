@@ -8,6 +8,7 @@ type ThermalPlanFormState = {
   loop_ceiling_w: string;
   max_step_w: string;
   done_below_c: string;
+  abort_c: string;
 };
 
 interface ThermalPlanPanelProps {
@@ -80,6 +81,14 @@ export function ThermalPlanPanel(props: ThermalPlanPanelProps) {
                     type="number"
                     value={thermalForm.done_below_c}
                     onChange={(e) => setThermalForm({ ...thermalForm, done_below_c: e.target.value })}
+                  />
+                  <label className="field-label" style={{ marginTop: "10px" }}>
+                    Hottest-pixel cutoff (°C){boundHint(thermalPlanStatus.bounds, "abort_c")}
+                  </label>
+                  <input
+                    type="number"
+                    value={thermalForm.abort_c}
+                    onChange={(e) => setThermalForm({ ...thermalForm, abort_c: e.target.value })}
                   />
                   <button
                     className="btn accent full"
