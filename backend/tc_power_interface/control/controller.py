@@ -290,6 +290,7 @@ class Controller:
         be blocked by a gate."""
         zeroed = False
         with self._io_lock:
+            self.armed = False  # inside the lock: no setpoint waiting for it may land after this
             dev = self.device
             if dev is not None:
                 try:
@@ -304,7 +305,6 @@ class Controller:
         if zeroed:
             with self._lock:
                 self._last_setpoint_w = 0
-        self.armed = False
 
     def detach_device(self) -> None:
         """Stop polling, force RF off, release the lease, close the transport, and go DISCONNECTED
@@ -603,6 +603,7 @@ class Controller:
         self._require_armed()
         clamped = self.limits.clamp_setpoint(watts)
         with self._io_lock:
+            self._require_armed()  # again: an E-STOP may have run while this waited for the lock
             self.device.set_setpoint(clamped)
         with self._lock:
             self._last_setpoint_w = clamped

@@ -37,3 +37,11 @@ export function tempStatusText(status: string | undefined, roi: string | null | 
     default: return "Temperature status unknown (older operator).";
   }
 }
+
+/** What the thermal loop last did and why, in the operator's own words; null when the loop is
+ *  stopped with no cutoff latched, or the operator is too old to say. */
+export function loopStatusText(
+  th: { running: boolean; aborted?: boolean; reason?: string } | null | undefined,
+): string | null {
+  return th?.reason && (th.running || th.aborted) ? `Loop: ${th.reason}` : null;
+}

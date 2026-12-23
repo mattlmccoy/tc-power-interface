@@ -292,8 +292,8 @@ def test_cockpit_columns_are_appended_and_unknown_is_blank(tmp_path):
     })
     rec.stop()
     header = (run / "telemetry.csv").read_text().splitlines()[0].split(",")
-    assert header[-16:-4] == _COCKPIT_TAIL
-    assert header[:-16] == _PRE_COCKPIT_HEADER  # old layout first, byte-identical, in order
+    assert header[-19:-7] == _COCKPIT_TAIL
+    assert header[:-19] == _PRE_COCKPIT_HEADER  # old layout first, byte-identical, in order
     row = next(csv.DictReader((run / "telemetry.csv").open()))
     assert row["setpoint_w"] == "40" and row["part_temp_c"] == "41.2" and row["shadow_k"] == ""
 
@@ -310,7 +310,7 @@ def test_room_temperature_decision_columns_come_last(tmp_path):
                 "cockpit": {"shadow_amb_c": 22.83, "shadow_amb_src": "part_at_rest"}})
     rec.stop()
     header = (run / "telemetry.csv").read_text().splitlines()[0].split(",")
-    assert header[-4:-2] == ["shadow_amb_c", "shadow_amb_src"]  # v0.20 clock columns follow
+    assert header[-7:-5] == ["shadow_amb_c", "shadow_amb_src"]  # clock and loop columns follow
     rows = list(csv.DictReader((run / "telemetry.csv").open()))
     assert [(r["shadow_amb_c"], r["shadow_amb_src"]) for r in rows] == [
         ("", "unknown:part_cooling"), ("22.83", "part_at_rest")]
@@ -442,7 +442,7 @@ def test_failed_start_leaks_no_handles_and_stays_idle(tmp_path):
     rec.stop()
 
 
-def test_run_clock_columns_come_last(tmp_path):
+def test_run_clock_columns_come_before_the_loop_reason_columns(tmp_path):
     # v0.20: the run clock's RF-on target and RF-on time so far; blank when no clock is set
     import csv
 
@@ -454,6 +454,23 @@ def test_run_clock_columns_come_last(tmp_path):
                 "cockpit": {"clock_target_s": 720.0, "clock_on_s": 12.5}})
     rec.stop()
     header = (run / "telemetry.csv").read_text().splitlines()[0].split(",")
-    assert header[-2:] == ["clock_target_s", "clock_on_s"]
+    assert header[-5:-3] == ["clock_target_s", "clock_on_s"]
     rows = list(csv.DictReader((run / "telemetry.csv").open()))
     assert [(r["clock_target_s"], r["clock_on_s"]) for r in rows] == [("", ""), ("720.0", "12.5")]
+
+
+def test_loop_reason_and_hottest_pixel_are_recorded_last(tmp_path):
+    # 2026-12-22: the hottest pixel of the control ROI and why the loop did what it did were in no
+    # file, so a cutoff could not be checked against a recording.
+    import csv
+
+    rec = TelemetryRecorder(tmp_path)
+    run = rec.start("t", {})
+    rec.record({"telemetry": _tel(1), "state": "connected",
+                "thermal": {"control_max_c": 151.2, "aborted": True, "reason": "cut off, 0 W"}})
+    rec.stop()
+    header = (run / "telemetry.csv").read_text().splitlines()[0].split(",")
+    assert header[-3:] == ["thermal_control_max_c", "thermal_aborted", "thermal_reason"]
+    row = next(csv.DictReader((run / "telemetry.csv").open()))
+    assert (row["thermal_control_max_c"], row["thermal_aborted"], row["thermal_reason"]) == (
+        "151.2", "True", "cut off, 0 W")

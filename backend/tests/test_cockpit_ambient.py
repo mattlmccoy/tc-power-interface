@@ -223,6 +223,25 @@ def test_switching_the_control_roi_restarts_the_rest_window():
     assert obs.snapshot()["shadow"]["ambient"]["reason"] == "no_history"
 
 
+def test_switching_the_control_roi_forgets_the_old_parts_estimate():
+    # The loop freezes this estimate at hand-over: it must be of the part now being controlled.
+    obs = CockpitObserver()
+    for t in range(-70, 0):
+        _tick(obs, float(t), 22.0)
+    temp = 22.0
+    for t in range(600):
+        power = 40.0 if t < 300 else 60.0
+        temp += (0.8 * power - (temp - 22.0)) / 100.0
+        _tick(obs, float(t), temp, power=power, rf=True)
+    assert obs.plant() is not None  # non-vacuous
+    room = obs.snapshot()["shadow"]["ambient"]
+    obs.observe(t_s=600.0, telemetry={"forward_w": 60.0, "rf_on": True}, part_roi="other",
+                part_temp_c=60.0, temp_status="ok", roi_temps=[], watch=[], run_id="run",
+                run_mode=RunMode(mode="target"), target_c=185.0, ceiling_w=200.0)  # fmt: skip
+    assert obs.plant() is None and obs.snapshot()["shadow"]["k_c_per_w"] is None
+    assert obs.snapshot()["shadow"]["ambient"] == room  # same room, so it can learn again
+
+
 def test_an_assumed_room_waits_for_the_first_reading():
     # replay of a pre-v0.19 recording whose first heating row has no part reading
     from tc_power_interface.control.ambient import Ambient

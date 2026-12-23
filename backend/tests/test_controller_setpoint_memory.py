@@ -1,3 +1,5 @@
+import pytest
+
 from tc_power_interface.control.controller import Controller
 from tc_power_interface.control.safety import SafetyLimits
 from tc_power_interface.device.cxn import CxnDevice
@@ -44,3 +46,19 @@ def test_link_drop_forgets_commanded_setpoint() -> None:
     c._tick()  # failure 1 == link_loss_reads -> _drop_link
     assert c.device is None
     assert c.snapshot()["last_setpoint_w"] is None
+
+
+def test_a_setpoint_that_passed_the_arm_check_cannot_land_after_estop() -> None:
+    # The generator would hold it for the next RF on. The clamp runs between check and write.
+    c = make_controller()
+    c.set_setpoint(50)
+
+    class Limits(SafetyLimits):
+        def clamp_setpoint(self, watts: int) -> int:
+            c.estop()
+            return watts
+
+    c.limits = Limits()
+    with pytest.raises(RuntimeError):
+        c.set_setpoint(200)
+    assert c.snapshot()["last_setpoint_w"] == 0

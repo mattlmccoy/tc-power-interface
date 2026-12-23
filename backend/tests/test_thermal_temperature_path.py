@@ -53,7 +53,8 @@ class _Fixed:
 
 
 def test_unknown_temperature_is_none_never_zero():
-    tc = ThermalController(_Fake(), _Fixed(0.0, valid=False), plan=ThermalPlan())
+    source = _Fixed(0.0, valid=False)
+    tc = ThermalController(_Fake(), source, plan=ThermalPlan(), plant=lambda: None)
     assert tc.snapshot()["control_temp_c"] is None  # before any reading
     tc.start()
     tc.tick(0.1)
@@ -64,7 +65,8 @@ def test_unknown_temperature_is_none_never_zero():
 
 def test_temperature_is_observed_while_the_loop_is_stopped():
     fake = _Fake()
-    tc = ThermalController(fake, _Fixed(42.5), plan=ThermalPlan(), mode="auto")
+    tc = ThermalController(fake, _Fixed(42.5), plan=ThermalPlan(), plant=lambda: None,
+                           mode="auto")
     tc.tick(0.1)  # loop never started: observe only
     snap = tc.snapshot()
     assert snap["control_temp_c"] == 42.5

@@ -164,6 +164,7 @@ export function useOperator() {
     loop_ceiling_w: "",
     max_step_w: "",
     done_below_c: "",
+    abort_c: "",
   });
   const [thermalMode, setThermalMode] = useState<"advisory" | "auto">("advisory");
   const [thermalFlirUrl, setThermalFlirUrl] = useState("");
@@ -258,6 +259,7 @@ export function useOperator() {
       loop_ceiling_w: String(s.loop_ceiling_w),
       max_step_w: String(s.max_step_w),
       done_below_c: String(s.done_below_c),
+      abort_c: String(s.abort_c ?? ""),
     });
   };
 
@@ -793,6 +795,8 @@ export function useOperator() {
       loop_ceiling_w: Number(thermalForm.loop_ceiling_w),
       max_step_w: Number(thermalForm.max_step_w),
       done_below_c: Number(thermalForm.done_below_c),
+      // blank = leave the operator's cutoff as it is
+      ...(thermalForm.abort_c.trim() ? { abort_c: Number(thermalForm.abort_c) } : {}),
     };
     if (Object.values(body).some((n) => Number.isNaN(n))) return flash("thermal plan must be numbers");
     try {

@@ -80,8 +80,13 @@ export interface ThermalStatus {
   /** Why there is / isn't a control temperature: ok, no_roi_selected, roi_not_in_feed, not_live, no_feed, roi_invalid, simulated. */
   temp_status?: string;
   target_c: number;
-  recommended_w: number;
+  /** null = no confident heating estimate to recommend from. */
+  recommended_w: number | null;
   applied_w: number | null;
+  /** What the loop last did and why; `aborted` = the hottest-pixel cutoff is latched. Absent on
+   *  older operators. */
+  reason?: string;
+  aborted?: boolean;
   /** The selected control ROI name, and the live FLIR roster to pick from (empty unless FLIR). */
   control_roi?: string | null;
   available_rois?: string[];
@@ -117,6 +122,8 @@ export interface ThermalPlanForm {
   loop_ceiling_w: number;
   max_step_w: number;
   done_below_c: number;
+  /** Hottest-pixel cutoff. Absent on older operators and older saved plans (= keep the current). */
+  abort_c?: number;
 }
 
 export interface ThermalPlanStatus extends ThermalPlanForm {

@@ -189,6 +189,7 @@ class ThermalPlanBody(BaseModel):
     loop_ceiling_w: float
     max_step_w: float
     done_below_c: float
+    abort_c: float | None = None  # hottest-pixel cutoff; omitted (an older UI) = keep the current
 
 
 class ThermalStartBody(BaseModel):
@@ -357,6 +358,7 @@ def create_app(
             controller, initial_source,
             plan=load_plan(experiments_root, max_forward_w=active_limits.max_forward_w),
             mode="advisory",
+            plant=lambda: cockpit.plant(),  # the observer below; one estimate for both loops
         )
         # Listener order (each poll tick, in registration order): rf_notifier -> auto-log ->
         # thermal tick (loop + cockpit observer + FLIR post) -> RF clock -> recorder -> scope hub
@@ -444,7 +446,7 @@ def create_app(
         # The observe path is shared by the generator's poll tick and the idle observer below. The
         # lock serialises them (the thermal loop and the cockpit are not thread-safe); the stamp of
         # the last poll tick (with controller.polling) keeps the idle observer silent while polling.
-        observe_lock = threading.Lock()
+        observe_lock = app.state.observe_lock = threading.Lock()
         last_poll_tick = {"t": time.monotonic()}
 
         def _observe_roster(
@@ -465,9 +467,13 @@ def create_app(
 
         def _thermal_tick(snap: dict[str, Any]) -> None:
             with observe_lock:
-                last_poll_tick["t"] = time.monotonic()
+                now = time.monotonic()
+                # Measured, not nominal: a real read makes ticks 0.6-1 s apart, and the 3 s
+                # lost-temperature grace has to be real seconds. Capped for the first tick.
+                dt_s = min(now - last_poll_tick["t"], 2.0)
+                last_poll_tick["t"] = now
                 tick_cache["roi_temps"] = []  # never let a stale roster outlive a failed read
-                thermal.tick(poll_interval_s)
+                thermal.tick(dt_s)
                 tick_cache["roi_temps"] = _observe_roster(snap)
             poster = app.state.control_telemetry
             if thermal.running and poster.enabled:
@@ -939,6 +945,7 @@ def create_app(
             "loop_ceiling_w": p.loop_ceiling_w,
             "max_step_w": p.max_step_w,
             "done_below_c": p.done_below_c,
+            "abort_c": p.abort_c,
             "bounds": {k: [v[0], v[1]] for k, v in THERMAL_BOUNDS.items()},
         }
 
@@ -955,6 +962,7 @@ def create_app(
             loop_ceiling_w=body.loop_ceiling_w,
             max_step_w=body.max_step_w,
             done_below_c=body.done_below_c,
+            abort_c=_thermal().plan.abort_c if body.abort_c is None else body.abort_c,
             max_forward_w=_controller().limits.max_forward_w,
         )
         _thermal().plan = new
@@ -976,6 +984,7 @@ def create_app(
             )
         if body.mode != "advisory":
             raise HTTPException(status_code=422, detail=f"unknown thermal mode: {body.mode!r}")
+        _require_disarmed()  # else an armed loop would let go at its last power
         th = _thermal()
         th.mode = "advisory"
         th.start()
@@ -984,23 +993,37 @@ def create_app(
     @app.post("/api/thermal/stop")
     def thermal_stop() -> dict[str, Any]:
         th = _thermal()
-        th.stop()
+        with app.state.observe_lock:  # not mid-tick: its setpoint must not land after this
+            th.stop()
         return th.snapshot()
 
     @app.post("/api/thermal/arm")
     def thermal_arm() -> dict[str, Any]:
         th = _thermal()
-        th.arm()
+        if _pulse().running or (_ramp().running and not _ramp().done):
+            raise HTTPException(status_code=409, detail="stop the ramp or pulse first")
+        try:
+            with app.state.observe_lock:
+                th.arm()
+        except RuntimeError as exc:  # no confident estimate, or a latched cutoff on a hot part
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
         return th.snapshot()
 
     @app.post("/api/thermal/disarm")
     def thermal_disarm() -> dict[str, Any]:
         th = _thermal()
-        th.disarm()
+        with app.state.observe_lock:  # not mid-tick: its setpoint must not land after this
+            th.disarm()
         return th.snapshot()
+
+    def _require_disarmed() -> None:
+        # A colder ROI mid-run would raise the power while the cutoff looks elsewhere.
+        if _thermal().armed:
+            raise HTTPException(status_code=409, detail="disarm the temperature loop first")
 
     @app.post("/api/thermal/source")
     def thermal_source(body: ThermalSourceBody) -> dict[str, Any]:
+        _require_disarmed()
         th = _thermal()
         # Stop a previous polling source's background thread before swapping the source out.
         prev_stop = getattr(th.source, "stop", None)
@@ -1036,6 +1059,7 @@ def create_app(
     @app.post("/api/thermal/roi")
     def thermal_roi(body: ThermalRoiBody) -> dict[str, Any]:
         # The operator selects which live FLIR ROI to control on (ROIs change print-to-print).
+        _require_disarmed()
         app.state.control_roi = body.name or None
         setter = getattr(_thermal().source, "set_roi", None)
         if callable(setter):
@@ -1109,6 +1133,7 @@ def create_app(
 
     @app.post("/api/ramp/start")
     def ramp_start() -> dict[str, Any]:
+        _require_disarmed()  # it ticks after the temperature loop and would undo its 0 W
         _ramp().start()
         return _ramp().snapshot()
 
@@ -1232,6 +1257,7 @@ def create_app(
 
     @app.post("/api/pulse/start")
     def pulse_start() -> dict[str, Any]:
+        _require_disarmed()  # it ticks after the temperature loop and would undo its 0 W
         _pulse().start()
         return _pulse().snapshot()
 

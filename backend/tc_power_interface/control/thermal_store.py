@@ -29,6 +29,7 @@ def load_plan(root: Path, *, max_forward_w: int) -> ThermalPlan:
         loop_ceiling_w=d.get("loop_ceiling_w", 200),
         max_step_w=d.get("max_step_w", 25),
         done_below_c=d.get("done_below_c", 50.0),
+        abort_c=d.get("abort_c", 250.0),
         max_forward_w=max_forward_w,
     )
 
@@ -44,6 +45,7 @@ def save_plan(root: Path, plan: ThermalPlan) -> None:
                 "loop_ceiling_w": plan.loop_ceiling_w,
                 "max_step_w": plan.max_step_w,
                 "done_below_c": plan.done_below_c,
+                "abort_c": plan.abort_c,
             },
             indent=2,
         )

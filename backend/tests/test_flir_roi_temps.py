@@ -262,3 +262,26 @@ def test_thermal_extra_defaults_when_source_lacks_the_fields():
     extra = thermal_extra(Bare())
     assert extra["control_max_c"] is None
     assert extra["roi_temps"] == []
+
+
+def test_a_stuck_poller_reads_invalid_instead_of_its_last_temperature():
+    # poll_once() can hang on a dribbling server; read() must not serve the old sample forever.
+    now = [100.0]
+    src = FlirPollingSource("http://x", roi_name=ROI, _get=_FakeGet([_payload()]),
+                            _clock=lambda: now[0])
+    src.poll_once()
+    now[0] += 1.9
+    assert src.read().valid is True
+    now[0] += 0.2
+    assert src.read().valid is False
+    assert src.status == "no_feed" and src.latest_max_c is None  # and the UI must not say "live"
+
+
+def test_control_sample_carries_the_hottest_pixel_and_is_invalid_without_one():
+    sample, _ = select_control_temp(_LIVE_A70_HEALTHY, ROI)
+    assert sample.max_c == 19.16
+    # no hottest pixel = the over-temperature cutoff is blind: not a usable control reading
+    for missing in (None, float("nan")):
+        sample, max_c = select_control_temp(_payload(max_c=missing), ROI)
+        assert sample.valid is False and max_c is None
+    assert select_control_temp(_payload(mean_c=float("nan")), ROI)[0].valid is False
