@@ -3,6 +3,22 @@
 TC Power Interface (RF generator, matching network and closed-loop control). Newest first.
 Versions before 0.13.0 predate this repository's history (imported 2026-09-30).
 
+## 0.21.0 (2026-12-23)
+
+Temperature loop made fail safe. Auto mode stays locked, and none of this has been tested on hardware yet.
+
+### Added
+- Hard over-temperature cutoff on the hottest pixel of the control region, separate from the control temperature.
+- Staged test sheet for the first supervised runs, and the written requirements for the core interlock.
+
+### Changed
+- Loop gains come from the measured heating response and freeze when the loop is armed, replacing the fixed gains.
+
+### Fixed
+- A lost or stale camera temperature now commands 0 W with RF still on, instead of holding the last power.
+- **Stop** and **Disarm** command 0 W when the loop was driving.
+- The reason shown on screen matches what was actually done.
+
 ## 0.20.3 (2026-12-15)
 
 ### Fixed
