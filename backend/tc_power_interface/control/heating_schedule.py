@@ -146,7 +146,8 @@ def parse_schedule(raw: bytes, filename: str) -> Schedule:
     note = doc.get("note", "")
     if not isinstance(note, str) or len(note) > MAX_NOTE:
         raise ScheduleError(f"note must be text of at most {MAX_NOTE} characters")
-    limits = doc.get("limits") if isinstance(doc.get("limits"), dict) else {}
+    raw_limits = doc.get("limits")
+    limits = raw_limits if isinstance(raw_limits, dict) else {}
     return Schedule(
         filename=filename,
         sha256=hashlib.sha256(raw).hexdigest(),
