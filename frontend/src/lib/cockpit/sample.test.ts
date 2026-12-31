@@ -61,6 +61,8 @@ test("maps the captured simulator status", () => {
     suggest: null,
     tune: 0,
     load: 0,
+    sched: {}, // v0.22: no schedule loaded
+    plan: null,
   });
 });
 
@@ -89,5 +91,6 @@ test("missing optional blocks (older operator) are unknown, not 0", () => {
   } as unknown as Status;
   assert.deepEqual(sampleFromStatus(old), {
     ns: 5, run: null, rf: true, fwd: 10, rev: 0.2, part: null, watch: {}, suggest: null, tune: null, load: null,
+    sched: {}, plan: null, // an older operator has no schedule block: empty / unknown, never 0
   });
 });

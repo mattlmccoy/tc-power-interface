@@ -1,5 +1,6 @@
 // Telemetry types (mirror of the backend snapshot JSON) + a small ring buffer for plots.
 
+import type { ScheduleBlock } from "./cockpit/schedule.ts";
 import type { RunClockBlock } from "./runClock.ts";
 import type { RunModeName, Shadow } from "./cockpit/shadowText.ts";
 import type { LinkBlock, RfClockBlock } from "./heartbeat.ts";
@@ -241,6 +242,8 @@ export interface Status {
   rf_clock?: RfClockBlock;
   /** Per-run RF-on-time reminder (v0.20+). */
   run_clock?: RunClockBlock;
+  /** Simulation heating schedule, display only (v0.22+; null = no file loaded). */
+  schedule?: ScheduleBlock | null;
 }
 
 export interface Point {

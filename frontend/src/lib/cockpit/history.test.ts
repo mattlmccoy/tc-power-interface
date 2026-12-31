@@ -59,3 +59,23 @@ test("only a switch between two DIFFERENT runs resets; r1 -> null -> r1 keeps, r
   for (const [ns, run] of [[1, "r1"], [2, null], [3, "r2"]] as const) r = appendSample(r, s(ns, run), 10);
   assert.deepEqual(r.map((x) => x.ns), [3]);
 });
+
+test("sampleFromStatus carries the schedule's expected and measured per region, null-safe", async () => {
+  const { sampleFromStatus } = await import("./history.ts");
+  const base = { controller: { telemetry: { host_timestamp_ns: 5, rf_on: true, forward_w: 1, reverse_w: 0 } }, thermal: {} };
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const none = sampleFromStatus(base as any);
+  assert.deepEqual(none?.sched, {});
+  assert.equal(none?.plan, null);
+  const withSched = {
+    ...base,
+    schedule: {
+      plan: { power_w: 250 },
+      regions: [{ region: "bar 1", camera_c: 60, expected_c: 72, status: "ok" }], // made-up numbers
+    },
+  };
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const s = sampleFromStatus(withSched as any);
+  assert.deepEqual(s?.sched, { "bar 1": { exp: 72, meas: 60, status: "ok" } });
+  assert.equal(s?.plan, 250);
+});

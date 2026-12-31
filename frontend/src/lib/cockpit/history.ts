@@ -13,6 +13,10 @@ export interface CockpitSample {
   suggest: number | null;
   tune: number | null;
   load: number | null;
+  /** Simulation schedule per file region: expected, measured, status (v0.22; absent in replay). */
+  sched?: Record<string, { exp: number | null; meas: number | null; status: string }>;
+  /** The schedule's planned power now, or null. */
+  plan?: number | null;
 }
 
 /**
@@ -62,5 +66,11 @@ export function sampleFromStatus(status: Status | null): CockpitSample | null {
     suggest: num(th?.shadow?.suggest_w),
     tune: num(tel.tune_cap_percent),
     load: num(tel.load_cap_percent),
+    sched: Object.fromEntries(
+      (status.schedule?.regions ?? []).map((r) => [
+        r.region, { exp: num(r.expected_c), meas: num(r.camera_c), status: r.status },
+      ]),
+    ),
+    plan: num(status.schedule?.plan?.power_w),
   };
 }
