@@ -21,7 +21,7 @@ def _content(**over):
     doc = {
         "format": "heating-schedule/1", "part": "p", "made": "2000-01-01", "simulation": "s",
         "ambient_c": 20.0, "steps": [{"power_w": 5, "minutes": 10}],
-        "regions": [{"name": "bar 1", "where": "", "statistic": "mean",
+        "regions": [{"name": "region 1", "where": "", "statistic": "mean",
                      "rf_on_s": [0, 600], "expected_c": [20, 80]}],
     }
     doc.update(over)
@@ -29,7 +29,7 @@ def _content(**over):
 
 
 def _load(c, **over):
-    return c.post("/api/schedule", json={"filename": "bars.json", "content": _content(**over)})
+    return c.post("/api/schedule", json={"filename": "example.json", "content": _content(**over)})
 
 
 def _wait_for(fn, timeout_s=3.0):
@@ -49,7 +49,7 @@ def test_nothing_loaded(tmp_path):
     with _client(tmp_path) as c:
         assert c.get("/api/schedule").json() == {"loaded": False}
         assert _sched(c) is None
-        r = c.post("/api/schedule/match", json={"region": "bar 1", "roi": "x"})
+        r = c.post("/api/schedule/match", json={"region": "region 1", "roi": "x"})
         assert r.status_code == 409
         assert c.post("/api/schedule/restart").status_code == 409
 
@@ -57,10 +57,10 @@ def test_nothing_loaded(tmp_path):
 def test_load_match_restart_clear(tmp_path):
     with _client(tmp_path) as c:
         r = _load(c)
-        assert r.status_code == 200 and r.json()["file"]["filename"] == "bars.json"
+        assert r.status_code == 200 and r.json()["file"]["filename"] == "example.json"
         assert c.get("/api/schedule").json()["file"]["total_s"] == 600.0
         assert _sched(c)["regions"][0]["status"] == "not_matched"
-        m = c.post("/api/schedule/match", json={"region": "bar 1", "roi": "cam1"})
+        m = c.post("/api/schedule/match", json={"region": "region 1", "roi": "cam1"})
         assert m.status_code == 200 and m.json()["regions"][0]["roi"] == "cam1"
         assert c.post("/api/schedule/match", json={"region": "nope", "roi": "x"}).status_code == 404
         assert c.post("/api/schedule/restart").json()["regions"][0]["roi"] is None
@@ -73,20 +73,20 @@ def test_a_refused_file_says_why_and_keeps_the_old_one(tmp_path):
         _load(c)
         r = c.post("/api/schedule", json={"filename": "b.json", "content": _content(format="x")})
         assert r.status_code == 400 and "format" in r.json()["detail"]
-        assert _sched(c)["file"]["filename"] == "bars.json"
+        assert _sched(c)["file"]["filename"] == "example.json"
 
 
 def test_simulated_source_reads_no_camera(tmp_path):
     with _client(tmp_path) as c:
         _load(c)
-        c.post("/api/schedule/match", json={"region": "bar 1", "roi": "cam1"})
+        c.post("/api/schedule/match", json={"region": "region 1", "roi": "cam1"})
         assert _wait_for(lambda: _sched(c)["regions"][0]["status"] == "no_camera")
 
 
 def test_counts_on_rf_and_records_the_file_and_rows(tmp_path):
     with _client(tmp_path) as c:
         _load(c)
-        c.post("/api/schedule/match", json={"region": "bar 1", "roi": "cam1"})
+        c.post("/api/schedule/match", json={"region": "region 1", "roi": "cam1"})
         assert _wait_for(lambda: c.get("/api/status").json()["controller"]["telemetry"])
         time.sleep(0.2)  # several RF-off polls, so the next RF-on is a fresh edge
         c.post("/api/setpoint", json={"watts": 5})
@@ -117,7 +117,7 @@ def test_the_schedule_never_touches_the_generator(tmp_path):
             real = getattr(ctrl, name)
             setattr(ctrl, name, lambda *a, _n=name, _r=real, **k: calls.append(_n) or _r(*a, **k))
         _load(c)
-        c.post("/api/schedule/match", json={"region": "bar 1", "roi": "cam1"})
+        c.post("/api/schedule/match", json={"region": "region 1", "roi": "cam1"})
         time.sleep(0.3)  # several ticks
         c.post("/api/schedule/restart")
         c.delete("/api/schedule")

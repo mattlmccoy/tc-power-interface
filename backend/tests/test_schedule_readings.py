@@ -20,7 +20,7 @@ def _sched(stat="mean"):
         "format": "heating-schedule/1", "ambient_c": 22.0,
         "steps": [{"power_w": 100, "minutes": 10}],
         "regions": [
-            {"name": "bar 1", "where": "", "statistic": stat,
+            {"name": "region 1", "where": "", "statistic": stat,
              "rf_on_s": [0, 100], "expected_c": [22, 122]},
         ],
     }
@@ -44,22 +44,22 @@ def test_diff_words():
 
 
 def test_ok_reading_has_camera_expected_and_difference():
-    r = _one(_sched(), {"bar 1": "cam1"}, [_roi()])
+    r = _one(_sched(), {"region 1": "cam1"}, [_roi()])
     assert r == {
-        "region": "bar 1", "roi": "cam1", "statistic": "mean", "camera_c": 60.0,
+        "region": "region 1", "roi": "cam1", "statistic": "mean", "camera_c": 60.0,
         "expected_c": 72.0, "diff": "12 °C cooler", "status": "ok",
     }
 
 
 def test_max_statistic_reads_max_c():
-    assert _one(_sched("max"), {"bar 1": "cam1"}, [_roi()])["camera_c"] == 70.0
+    assert _one(_sched("max"), {"region 1": "cam1"}, [_roi()])["camera_c"] == 70.0
 
 
 def test_every_reason_is_reachable():
     s = _sched()
-    m = {"bar 1": "cam1"}
+    m = {"region 1": "cam1"}
     assert _one(s, {}, [_roi()])["status"] == "not_matched"
-    assert _one(s, {"bar 1": None}, [_roi()])["status"] == "not_matched"
+    assert _one(s, {"region 1": None}, [_roi()])["status"] == "not_matched"
     assert _one(s, m, [_roi()], feed=None)["status"] == "no_camera"
     assert _one(s, m, [_roi()], feed={**LIVE, "live": False})["status"] == "no_camera"
     assert _one(s, m, [_roi()], feed={**LIVE, "poll_age_s": None})["status"] == "no_camera"
@@ -74,19 +74,19 @@ def test_every_reason_is_reachable():
 
 
 def test_a_dead_feed_beats_a_stale_over_range_flag():
-    r = _one(_sched(), {"bar 1": "cam1"}, [_roi(over_range=True, valid=False)],
+    r = _one(_sched(), {"region 1": "cam1"}, [_roi(over_range=True, valid=False)],
              feed={**LIVE, "stale": True})
     assert r["status"] == "old_picture"
 
 
 def test_no_comparison_time_means_no_expected_and_no_difference():
-    r = _one(_sched(), {"bar 1": "cam1"}, [_roi()], t=None)
+    r = _one(_sched(), {"region 1": "cam1"}, [_roi()], t=None)
     assert r["status"] == "ok" and r["camera_c"] == 60.0
     assert r["expected_c"] is None and r["diff"] is None
 
 
 def test_past_the_simulated_range_has_no_expected():
-    r = _one(_sched(), {"bar 1": "cam1"}, [_roi()], t=150.0)
+    r = _one(_sched(), {"region 1": "cam1"}, [_roi()], t=150.0)
     assert r["expected_c"] is None and r["diff"] is None
 
 
@@ -96,16 +96,16 @@ def test_feed_reason_none_when_healthy():
 
 def test_start_note_only_when_more_than_3_c_apart():
     s = _sched()
-    warm = region_readings(s, {"bar 1": "cam1"}, [_roi(mean_c=31.0)], LIVE, 0.0)
+    warm = region_readings(s, {"region 1": "cam1"}, [_roi(mean_c=31.0)], LIVE, 0.0)
     assert start_note(s, warm) == (
         "The part started at 31 °C. The simulation starts at 22 °C (more than 3 °C apart)."
     )
-    near = region_readings(s, {"bar 1": "cam1"}, [_roi(mean_c=24.0)], LIVE, 0.0)
+    near = region_readings(s, {"region 1": "cam1"}, [_roi(mean_c=24.0)], LIVE, 0.0)
     assert start_note(s, near) is None
 
 
 def test_a_region_missing_from_the_latest_poll_is_not_in_feed_even_if_the_roster_kept_it():
     feed = {**LIVE, "names": []}  # the latest live poll had no regions; the roster is the old one
-    assert _one(_sched(), {"bar 1": "cam1"}, [_roi()], feed=feed)["status"] == "not_in_feed"
+    assert _one(_sched(), {"region 1": "cam1"}, [_roi()], feed=feed)["status"] == "not_in_feed"
     fresh = {**LIVE, "names": ["cam1"]}
-    assert _one(_sched(), {"bar 1": "cam1"}, [_roi()], feed=fresh)["status"] == "ok"
+    assert _one(_sched(), {"region 1": "cam1"}, [_roi()], feed=fresh)["status"] == "ok"

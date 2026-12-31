@@ -71,11 +71,11 @@ test("sampleFromStatus carries the schedule's expected and measured per region, 
     ...base,
     schedule: {
       plan: { power_w: 250 },
-      regions: [{ region: "bar 1", camera_c: 60, expected_c: 72, status: "ok" }], // made-up numbers
+      regions: [{ region: "region 1", camera_c: 60, expected_c: 72, status: "ok" }], // made-up numbers
     },
   };
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const s = sampleFromStatus(withSched as any);
-  assert.deepEqual(s?.sched, { "bar 1": { exp: 72, meas: 60, status: "ok" } });
+  assert.deepEqual(s?.sched, { "region 1": { exp: 72, meas: 60, status: "ok" } });
   assert.equal(s?.plan, 250);
 });

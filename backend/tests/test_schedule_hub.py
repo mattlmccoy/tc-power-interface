@@ -21,7 +21,7 @@ def _raw(**over):
         "steps": [{"power_w": 100, "minutes": 1}, {"power_w": 50, "minutes": 1}],
         "limits": {"surface_max_c": 150, "rf_on_minutes": 5},
         "model_trusted_below_c": 60,
-        "regions": [{"name": "bar 1", "where": "", "statistic": "mean",
+        "regions": [{"name": "region 1", "where": "", "statistic": "mean",
                      "rf_on_s": [0, 120], "expected_c": [20, 140]}],
     }
     doc.update(over)
@@ -52,17 +52,17 @@ def test_nothing_loaded():
 
 def test_load_reports_the_file():
     h = ScheduleHub()
-    ev = h.load(_raw(), "bars.json")
-    assert ev[0][0] == "schedule_loaded" and ev[0][1]["filename"] == "bars.json"
+    ev = h.load(_raw(), "example.json")
+    assert ev[0][0] == "schedule_loaded" and ev[0][1]["filename"] == "example.json"
     s = h.snapshot()
-    assert s["file"]["filename"] == "bars.json" and s["file"]["total_s"] == 120.0
+    assert s["file"]["filename"] == "example.json" and s["file"]["total_s"] == 120.0
     assert s["file"]["limits"] == {"surface_max_c": 150.0, "rf_on_minutes": 5.0}
     assert s["file"]["trusted_below_c"] == 60.0
     assert s["file"]["steps"] == [{"power_w": 100.0, "seconds": 60.0},
                                   {"power_w": 50.0, "seconds": 60.0}]
     assert s["clock"]["state"] == "waiting" and s["plan"]["power_w"] == 100.0
     assert s["regions"][0]["status"] == "not_matched" and s["notes"] == []
-    assert h.raw()[:2] == ("bars.json", _raw()) and len(h.raw()[2]) == 64
+    assert h.raw()[:2] == ("example.json", _raw()) and len(h.raw()[2]) == 64
 
 
 def test_a_bad_file_keeps_the_previous_schedule():
@@ -76,17 +76,18 @@ def test_a_bad_file_keeps_the_previous_schedule():
 def test_match_unknown_region_and_nothing_loaded():
     h = ScheduleHub()
     with pytest.raises(ScheduleError):
-        h.match("bar 1", "cam1")
+        h.match("region 1", "cam1")
     h.load(_raw(), "x.json")
     with pytest.raises(KeyError):
-        h.match("bar 9", "cam1")
-    assert h.match("bar 1", "cam1") == [("schedule_matched", {"region": "bar 1", "roi": "cam1"})]
+        h.match("region 9", "cam1")
+    matched = ("schedule_matched", {"region": "region 1", "roi": "cam1"})
+    assert h.match("region 1", "cam1") == [matched]
 
 
 def test_running_readings_compare_at_rf_on_time():
     h = ScheduleHub()
     h.load(_raw(), "x.json")
-    h.match("bar 1", "cam1")
+    h.match("region 1", "cam1")
     _, t = _run(h, 0.0, 1.0, False)
     ev, t = _run(h, t, t + 30.5, True)
     assert ("schedule_started", {}) in ev
@@ -99,7 +100,7 @@ def test_running_readings_compare_at_rf_on_time():
 def test_start_note_and_pause_note():
     h = ScheduleHub()
     h.load(_raw(), "x.json")
-    h.match("bar 1", "cam1")
+    h.match("region 1", "cam1")
     _, t = _run(h, 0.0, 1.0, False, c=31.0)
     _, t = _run(h, t, t + 20.5, True, c=31.0)
     _, t = _run(h, t, t + 65.0, False, c=31.0)
@@ -114,7 +115,7 @@ def test_start_note_and_pause_note():
 def test_already_warm_note_and_no_differences():
     h = ScheduleHub()
     h.load(_raw(), "x.json")
-    h.match("bar 1", "cam1")
+    h.match("region 1", "cam1")
     _run(h, 0.0, 5.0, True)
     s = h.snapshot()
     assert s["notes"] == [
@@ -127,7 +128,7 @@ def test_already_warm_note_and_no_differences():
 def test_restart_clears_matches_and_the_clock():
     h = ScheduleHub()
     h.load(_raw(), "x.json")
-    h.match("bar 1", "cam1")
+    h.match("region 1", "cam1")
     _run(h, 0.0, 5.0, True)
     assert h.restart() == [("schedule_restarted", {})]
     s = h.snapshot()
@@ -137,14 +138,14 @@ def test_restart_clears_matches_and_the_clock():
 def test_record_fields_and_sidecar_rows():
     h = ScheduleHub()
     h.load(_raw(), "x.json")
-    h.match("bar 1", "cam1")
+    h.match("region 1", "cam1")
     _, t = _run(h, 0.0, 1.0, False)
     _run(h, t, t + 10.5, True)
     f = h.record_fields()
     assert f["sched_file"] == "x.json" and len(f["sched_sha256"]) == 64
     assert f["sched_on_s"] == 10.0 and f["sched_state"] == "running" and f["sched_plan_w"] == 100.0
     assert h.sidecar_rows(7) == [{
-        "host_timestamp_ns": 7, "region": "bar 1", "roi": "cam1", "statistic": "mean",
+        "host_timestamp_ns": 7, "region": "region 1", "roi": "cam1", "statistic": "mean",
         "measured_c": 40.0, "expected_c": 30.0, "status": "ok",
     }]
 

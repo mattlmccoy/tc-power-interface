@@ -11,7 +11,7 @@ simulation can be checked and improved. Later steps (not this design) let TC-POW
 simulated power program itself (part B, its own design and approval) and let the camera correct the
 schedule.
 
-The first use is the six-bar test on Jan 4 at the earliest. If this is not approved, tested and
+The first planned use is a lab test on Jan 4 at the earliest. If this is not approved, tested and
 installed by Sunday Jan 3 the test runs without it; nothing on the lab computer changes on the day.
 
 ## Goals
@@ -144,7 +144,7 @@ started at X °C. The simulation starts at Y °C (more than 3 °C apart)." Shown
 2. Frontend-only (parse and draw in the browser). Rejected: nothing in the run record, and a page
    reload or second browser loses it.
 3. Use the watched-ROI list for the regions. Rejected: limited to 4 and reserved for the transformer
-   cores; six bars would push the cores out.
+   cores; a file with many regions would push the cores out.
 
 ## Backend
 

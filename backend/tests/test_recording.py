@@ -503,7 +503,7 @@ def test_schedule_sidecar_rows_and_header(tmp_path):
     rec = TelemetryRecorder(tmp_path)
     run = rec.start("t", {})
     rec.record({"telemetry": _tel(1), "state": "connected", "schedule_rows": [
-        {"host_timestamp_ns": 1, "region": "bar 1", "roi": "cam1", "statistic": "mean",
+        {"host_timestamp_ns": 1, "region": "region 1", "roi": "cam1", "statistic": "mean",
          "measured_c": 40.0, "expected_c": float("nan"), "status": "ok"},  # made-up numbers
     ]})
     rec.record({"telemetry": _tel(2), "state": "connected", "schedule_rows": []})
@@ -512,7 +512,7 @@ def test_schedule_sidecar_rows_and_header(tmp_path):
     assert text.splitlines()[0] == (
         "host_timestamp_ns,region,roi,statistic,measured_c,expected_c,status")
     rows = list(csv.DictReader((run / "schedule.csv").open()))
-    assert rows == [{"host_timestamp_ns": "1", "region": "bar 1", "roi": "cam1",
+    assert rows == [{"host_timestamp_ns": "1", "region": "region 1", "roi": "cam1",
                      "statistic": "mean", "measured_c": "40.0", "expected_c": "", "status": "ok"}]
     assert "schedule.csv" in json.loads((run / "manifest.json").read_text())["checksums"]
 

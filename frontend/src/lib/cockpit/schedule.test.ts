@@ -5,7 +5,7 @@ import { test } from "node:test";
 import { planText, statusText, trustSegments, type ReadingRow } from "./schedule.ts";
 
 const row = (o: Partial<ReadingRow>): ReadingRow => ({
-  region: "bar 1", roi: "cam1", statistic: "mean", camera_c: 60, expected_c: 72,
+  region: "region 1", roi: "cam1", statistic: "mean", camera_c: 60, expected_c: 72,
   diff: "12 °C cooler", status: "ok", ...o,
 });
 
