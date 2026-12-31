@@ -222,6 +222,10 @@ export const api = {
   runClockAdd: (seconds: number) => post("/api/run-clock/add", { seconds }),
   runClockCancel: () => post("/api/run-clock/cancel"),
   runClockDismiss: () => post("/api/run-clock/dismiss"),
+  scheduleLoad: (filename: string, content: string) => post("/api/schedule", { filename, content }),
+  scheduleMatch: (region: string, roi: string | null) => post("/api/schedule/match", { region, roi }),
+  scheduleRestart: () => post("/api/schedule/restart"),
+  scheduleClear: () => del("/api/schedule"),
   presetSave: (slot: number, tune: number, load: number) =>
     put(`/api/presets/${slot}`, { tune, load }),
   presetRecall: (slot: number) => post(`/api/presets/${slot}/recall`),

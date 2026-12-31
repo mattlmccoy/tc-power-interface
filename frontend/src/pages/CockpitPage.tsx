@@ -8,6 +8,7 @@ import { CockpitStrip } from "../components/cockpit/CockpitStrip.tsx";
 import { CockpitTimeline } from "../components/cockpit/CockpitTimeline.tsx";
 import { ModeChips, RunModeColumn } from "../components/cockpit/RunModeColumn.tsx";
 import { RunsView } from "../components/cockpit/RunsView.tsx";
+import { SchedulePanel } from "../components/cockpit/SchedulePanel.tsx";
 import { ThermalColumn } from "../components/cockpit/ThermalColumn.tsx";
 import { WatchColumn } from "../components/cockpit/WatchColumn.tsx";
 import type { MatchAid } from "../hooks/useMatchAid.ts";
@@ -71,7 +72,9 @@ export function CockpitPage({ op, aid, history }: { op: Operator; aid: MatchAid;
         targetC={target}
         watch={(th?.watch ?? []).map((w) => w.name)}
         controlRoi={th?.control_roi ?? null}
+        schedule={op.status?.schedule ?? null}
       />
+      <SchedulePanel op={op} />
       <div className="ck-cols3">
         <ThermalColumn op={op} buf={history} />
         <RunModeColumn op={op} />

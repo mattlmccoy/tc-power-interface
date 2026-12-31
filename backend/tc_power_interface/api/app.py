@@ -37,6 +37,7 @@ from tc_power_interface.api.scope_routes import router as scope_router
 from tc_power_interface.control.cockpit import CockpitObserver
 from tc_power_interface.control.controller import Controller
 from tc_power_interface.control.core_watch import MAX_WATCH
+from tc_power_interface.control.heating_schedule import ScheduleError
 from tc_power_interface.control.match_tuner import (
     MATCH_TUNER_BOUNDS,
     MatchTuner,
@@ -55,6 +56,7 @@ from tc_power_interface.control.run_mode import (
 )
 from tc_power_interface.control.safety import HARD_BOUNDS, SafetyLimits
 from tc_power_interface.control.safety_store import load_limits, save_limits
+from tc_power_interface.control.schedule_hub import ScheduleHub
 from tc_power_interface.control.temperature import SimulatedThermalSource
 from tc_power_interface.control.thermal_loop import THERMAL_BOUNDS, ThermalController, ThermalPlan
 from tc_power_interface.control.thermal_store import load_plan, load_source, save_plan, save_source
@@ -241,6 +243,16 @@ class RunClockBody(BaseModel):
 
 class RunClockAddBody(BaseModel):
     seconds: float
+
+
+class ScheduleLoadBody(BaseModel):
+    filename: str
+    content: str
+
+
+class ScheduleMatchBody(BaseModel):
+    region: str
+    roi: str | None = None
 
 
 class PresetBody(BaseModel):
@@ -546,6 +558,61 @@ def create_app(
 
         controller.add_listener(_run_clock_tick)
 
+        # Simulation heating schedule (display + record only; holds no generator reference). Ticks
+        # after the run clock and before the recorder, so this tick's row carries this tick's
+        # schedule values. The loaded file is copied into each run folder once.
+        schedule_hub = app.state.schedule_hub = ScheduleHub()
+        sched_saved: dict[str, Any] = {"key": None}
+        sched_save_lock = threading.Lock()
+
+        def _schedule_tick(snap: dict[str, Any]) -> None:
+            try:
+                src = thermal.source
+                feed_fn = getattr(src, "feed_health", None)
+                tel = snap.get("telemetry") or {}
+                for label, data in schedule_hub.tick(
+                    time.monotonic(), tel.get("rf_on"),
+                    tick_cache["roi_temps"], feed_fn() if callable(feed_fn) else None,
+                    tel_ns=tel.get("host_timestamp_ns"),
+                ):
+                    _record_event(label, data)
+                _save_schedule_copy()
+            except Exception:  # noqa: BLE001 - a display-only extra must never stop the poll
+                _log_cockpit_failure("schedule")
+
+        def _save_schedule_copy() -> None:
+            """Once per (run, file): copy the file into the run and record its load event. The
+            ONLY place schedule_loaded is recorded. Called from the poll and API threads."""
+            with sched_save_lock:
+                raw, ev = schedule_hub.raw(), schedule_hub.load_event()
+                run_dir = recorder.run_dir
+                if raw is None or ev is None or run_dir is None or ev[1]["sha256"] != raw[2]:
+                    return  # nothing to copy, or a load raced between the two reads
+                key = (str(run_dir), raw[2])
+                if sched_saved["key"] == key:
+                    return
+                sched_saved["key"] = key
+                recorder.save_attachment("schedule.json", raw[1])
+                _record_event(*ev)
+
+        app.state.save_schedule_copy = _save_schedule_copy
+        controller.add_listener(_schedule_tick)
+
+        def _schedule_record() -> dict[str, Any]:
+            try:
+                return schedule_hub.record_fields()
+            except Exception:  # noqa: BLE001 - the telemetry row must still be written
+                _log_cockpit_failure("schedule record")
+                return {}
+
+        def _schedule_rows(snap: dict[str, Any]) -> list[dict[str, Any]]:
+            try:
+                ts = (snap.get("telemetry") or {}).get("host_timestamp_ns")
+                return schedule_hub.sidecar_rows(ts) if ts is not None else []
+            except Exception:  # noqa: BLE001
+                _log_cockpit_failure("schedule rows")
+                return []
+
         def _cockpit_fields() -> dict[str, Any]:
             """The cockpit's CSV columns, or {} (blank cells) if the observer fails: a cockpit bug
             must never cost the core telemetry row."""
@@ -557,8 +624,12 @@ def create_app(
 
         controller.add_listener(lambda snap: recorder.record({
             **snap, "thermal": thermal.snapshot(),
-            "cockpit": {**_cockpit_fields(), **run_clock.record_fields(time.monotonic())},
+            "cockpit": {
+                **_cockpit_fields(), **run_clock.record_fields(time.monotonic()),
+                **_schedule_record(),
+            },
             "roi_temps": tick_cache["roi_temps"], "scope": scope_hub.recording_fields(),
+            "schedule_rows": _schedule_rows(snap),
         }))
         controller.add_listener(scope_hub.on_snapshot)
         # (thermal_source was set above from the operator's saved choice)
@@ -733,6 +804,7 @@ def create_app(
         _stop_all_features()
         app.state.rf_clock.reset_link()  # the next generator starts with an unknown RF state
         app.state.run_clock.reset_link()
+        app.state.schedule_hub.reset_link()
         app.state.backend = "none"
         app.state.connected_port = None
         app.state.device_info = {}
@@ -829,6 +901,7 @@ def create_app(
             "vna_session": ctrl_snap["vna_session"],
             "rf_clock": rf_clock_snap,
             "run_clock": app.state.run_clock.snapshot(time.monotonic()),
+            "schedule": app.state.schedule_hub.snapshot(),
         }
 
     @app.get("/api/status")
@@ -871,6 +944,7 @@ def create_app(
                 raise HTTPException(400, f"unknown backend {req.backend!r}")
             app.state.rf_clock.reset_link()  # a new link starts with an unknown RF state
             app.state.run_clock.reset_link()
+            app.state.schedule_hub.reset_link()
             _controller().attach_device(device, backend=req.backend)
         except HTTPException:
             raise
@@ -890,6 +964,7 @@ def create_app(
         _controller().detach_device()
         app.state.rf_clock.reset_link()
         app.state.run_clock.reset_link()
+        app.state.schedule_hub.reset_link()
         app.state.backend = "none"
         app.state.connected_port = None
         app.state.device_info = {}
@@ -1196,6 +1271,47 @@ def create_app(
     @app.post("/api/run-clock/dismiss")
     def dismiss_run_clock() -> dict[str, Any]:
         return _run_clock_reply(app.state.run_clock.dismiss(time.monotonic()))
+
+    # --- simulation heating schedule: display + record only (never commands the generator) ---
+    def _schedule_reply(events: list[tuple[str, dict[str, Any]]]) -> dict[str, Any]:
+        for label, data in events:
+            _record_event(label, data)
+        return app.state.schedule_hub.snapshot() or {"loaded": False}
+
+    @app.get("/api/schedule")
+    def get_schedule() -> dict[str, Any]:
+        return app.state.schedule_hub.snapshot() or {"loaded": False}
+
+    @app.post("/api/schedule")
+    def load_schedule(body: ScheduleLoadBody) -> dict[str, Any]:
+        try:
+            app.state.schedule_hub.load(body.content.encode("utf-8"), body.filename)
+        except ScheduleError as exc:
+            raise HTTPException(400, str(exc)) from exc
+        # The load event is recorded with the file copy (once per run), not here.
+        app.state.save_schedule_copy()  # loaded during a recording: copy it in now
+        return _schedule_reply([])
+
+    @app.post("/api/schedule/match")
+    def match_schedule(body: ScheduleMatchBody) -> dict[str, Any]:
+        try:
+            events = app.state.schedule_hub.match(body.region, body.roi)
+        except ScheduleError as exc:
+            raise HTTPException(409, str(exc)) from exc
+        except KeyError as exc:
+            raise HTTPException(404, f"no region {body.region!r} in the schedule") from exc
+        return _schedule_reply(events)
+
+    @app.post("/api/schedule/restart")
+    def restart_schedule() -> dict[str, Any]:
+        try:
+            return _schedule_reply(app.state.schedule_hub.restart())
+        except ScheduleError as exc:
+            raise HTTPException(409, str(exc)) from exc
+
+    @app.delete("/api/schedule")
+    def clear_schedule() -> dict[str, Any]:
+        return _schedule_reply(app.state.schedule_hub.clear())
 
     @app.post("/api/timer/stop")
     def timer_stop() -> dict[str, Any]:

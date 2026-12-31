@@ -239,3 +239,34 @@
 /* Stale replay numbers (from an older request or a failed re-run): visibly not current. */
 .ck-stale { opacity: 0.6; border-style: dashed; }
 .ck-evnote { text-transform: none; letter-spacing: 0; color: var(--muted); }
+
+/* Simulation vs camera (v0.22). FIXED heights, loaded or empty, notes or not: loading a file,
+   a note appearing or a row changing status never moves the columns below (D9). */
+.ck-sched { padding: 10px 12px; height: 300px; overflow: hidden; display: flex; flex-direction: column; }
+.ck-sched h2 { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: nowrap; min-width: 0; }
+.ck-sched-title { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ck-sched-btns { display: flex; gap: 6px; flex: none; }
+.ck-sched-empty { margin-top: 8px; }
+.ck-sched-grid { display: grid; grid-template-columns: minmax(220px, 300px) minmax(0, 1fr); gap: 14px; flex: 1; min-height: 0; }
+.ck-sched-right { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
+.ck-sched-tablebox { flex: 1; min-height: 0; overflow: auto; }
+.ck-sched-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.ck-sched-table th { color: var(--muted); font-weight: 500; text-align: left; padding: 3px 6px; border-bottom: 1px solid var(--line-strong); white-space: nowrap; }
+.ck-sched-table td { padding: 3px 6px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.ck-sched-table .num { text-align: right; font-variant-numeric: tabular-nums; }
+.ck-sched-table select { max-width: 16ch; }
+.ck-sched-table .cool { color: var(--trace-refl); }
+.ck-sched-table .hot { color: #ff8f6b; }
+.ck-sched-table .none { color: var(--muted); font-style: italic; }
+/* Two reserved lines for notes (already warm / paused / start temperature). */
+.ck-sched-notes { height: 40px; flex: none; margin-top: 6px; overflow: hidden; font-size: 11px; line-height: 20px; color: var(--accent); }
+.ck-sched-note-line { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ck-tl-tools { display: inline-flex; gap: 10px; align-items: center; flex-wrap: nowrap; min-width: 0; }
+.ck-sched-pick { display: inline-flex; gap: 6px; align-items: center; }
+.ck-sched-note { color: var(--ck-shadow); }
+@media (max-width: 880px) {
+  .ck-sched { height: 520px; }
+  .ck-sched-grid { grid-template-columns: minmax(0, 1fr); }
+  .ck-sched h2 { flex-wrap: wrap; }
+}
+.ck-sched-table td.after-pause { color: var(--muted); font-style: italic; }

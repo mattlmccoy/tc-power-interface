@@ -123,6 +123,9 @@ class FlirPollingSource:
         self.latest_max_c: float | None = None
         self._roi_names: list[str] = []
         self._roi_temps: list[dict[str, Any]] = []
+        # Feed health for display only (the schedule panel); never read by the control path.
+        self._feed: dict[str, Any] = {"live": False, "stale": True, "age_ms": None, "names": []}
+        self._feed_at: float | None = None
         self._lock = threading.Lock()
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
@@ -154,12 +157,22 @@ class FlirPollingSource:
                 {
                     "name": r.get("name"),
                     "mean_c": r.get("mean_c"),
+                    "max_c": r.get("max_c"),
+                    "over_range": bool(r.get("over_range", False)),
                     "valid": bool(r.get("valid", False)),
                 }
                 for r in payload.get("rois", [])
                 if r.get("name")
             ]
             status = control_status(payload, self.roi_name, max_age_ms=self.max_age_ms)
+            age = payload.get("age_ms")
+            feed: dict[str, Any] | None = {
+                "live": bool(payload.get("live", False)),
+                "stale": bool(payload.get("stale", False)),
+                "age_ms": None if age is None else float(age),
+                # this poll's region names (may be empty), unlike the roster which is kept
+                "names": list(names),
+            }
             if self.roi_name:
                 sample, max_c = select_control_temp(
                     payload, self.roi_name, stat=self.stat,
@@ -170,7 +183,10 @@ class FlirPollingSource:
         except Exception:  # noqa: BLE001 - any fetch/parse failure must fail safe to invalid
             sample, max_c = TemperatureSample(celsius=0.0, valid=False, ts=time.time()), None
             status = "no_feed"
+            feed = None
         with self._lock:
+            if feed is not None:
+                self._feed, self._feed_at = feed, self._clock()
             self._latest = sample
             self._polled_at = self._clock()
             self.latest_max_c = max_c
@@ -178,6 +194,14 @@ class FlirPollingSource:
             if names:  # keep the last known roster if a poll returns none (e.g. a transient error)
                 self._roi_names = names
                 self._roi_temps = roster
+
+    def feed_health(self) -> dict[str, Any]:
+        """The last fetched payload's ``live``/``stale``/``age_ms`` and seconds since that fetch
+        (``poll_age_s``, None before any). Display only: the schedule panel uses it to say "no
+        camera" / "old picture" instead of showing roster values that outlived the camera."""
+        with self._lock:
+            age = None if self._feed_at is None else round(self._clock() - self._feed_at, 3)
+            return {**self._feed, "names": list(self._feed["names"]), "poll_age_s": age}
 
     def read(self) -> TemperatureSample:
         with self._lock:

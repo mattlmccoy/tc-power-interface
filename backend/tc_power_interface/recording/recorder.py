@@ -89,13 +89,20 @@ _LOOP_REASON_FIELDS = {
     "thermal_aborted": "aborted",
     "thermal_reason": "reason",
 }
+#: The loaded simulation schedule (v0.22, APPENDED last): file, its SHA-256, schedule RF-on time,
+#: clock state and the planned power. Read from the snapshot's ``cockpit`` dict. Blank = none.
+_SCHEDULE_FIELDS = ["sched_file", "sched_sha256", "sched_on_s", "sched_state", "sched_plan_w"]
 _CSV_FIELDS = [
     *_TELEMETRY_FIELDS, "controller_state", *_THERMAL_FIELDS, *_MATCH_FIELDS, *_SCOPE_FIELDS,
-    "setpoint_w", *_COCKPIT_FIELDS, *_LOOP_REASON_FIELDS,
+    "setpoint_w", *_COCKPIT_FIELDS, *_LOOP_REASON_FIELDS, *_SCHEDULE_FIELDS,
 ]
 #: Long-format sidecar (roi_temps.csv): the telemetry header is fixed at run start but FLIR ROI
 #: names change between sessions, so every ROI is one row per sample here. Unknown mean = blank.
 _ROI_FIELDS = ["host_timestamp_ns", "roi", "mean_c"]
+#: Long-format sidecar (schedule.csv): per tick and schedule region, measured vs expected (v0.22).
+_SCHED_ROW_FIELDS = [
+    "host_timestamp_ns", "region", "roi", "statistic", "measured_c", "expected_c", "status",
+]
 
 
 def _clean_cell(value: Any) -> Any:
@@ -149,6 +156,8 @@ class TelemetryRecorder:
         self._csv_writer: Any = None
         self._roi_file: TextIO | None = None
         self._roi_writer: Any = None
+        self._sched_file: TextIO | None = None
+        self._sched_writer: Any = None
         self._events: list[dict[str, Any]] = []
         self._sample_count = 0
         self._started_monotonic = 0.0
@@ -226,12 +235,16 @@ class TelemetryRecorder:
             self._roi_writer = csv.DictWriter(self._roi_file, fieldnames=_ROI_FIELDS)
             self._roi_writer.writeheader()
             self._roi_file.flush()
+            self._sched_file = (run_dir / "schedule.csv").open("w", newline="")
+            self._sched_writer = csv.DictWriter(self._sched_file, fieldnames=_SCHED_ROW_FIELDS)
+            self._sched_writer.writeheader()
+            self._sched_file.flush()
         except BaseException:
-            for fh in (self._csv_file, self._roi_file):
+            for fh in (self._csv_file, self._roi_file, self._sched_file):
                 if fh is not None:
                     fh.close()
-            self._csv_file = self._roi_file = None
-            self._csv_writer = self._roi_writer = None
+            self._csv_file = self._roi_file = self._sched_file = None
+            self._csv_writer = self._roi_writer = self._sched_writer = None
             raise
 
         self._dir = run_dir
@@ -272,7 +285,7 @@ class TelemetryRecorder:
         row["setpoint_w"] = _clean_cell(snapshot.get("commanded_setpoint_w"))
         cockpit = snapshot.get("cockpit")
         cockpit = cockpit if isinstance(cockpit, dict) else {}
-        for key in _COCKPIT_FIELDS:
+        for key in (*_COCKPIT_FIELDS, *_SCHEDULE_FIELDS):
             row[key] = _clean_cell(cockpit.get(key))
         ts = telemetry.get("host_timestamp_ns")
         rois = snapshot.get("roi_temps")
@@ -288,6 +301,14 @@ class TelemetryRecorder:
         self._queue.put(("telemetry", row))  # unbounded; rows are tiny, a stall lasts only seconds
         if roi_rows:
             self._queue.put(("roi", roi_rows))
+        sched = snapshot.get("schedule_rows")
+        sched_rows = [
+            {k: _clean_cell(r.get(k)) for k in _SCHED_ROW_FIELDS}
+            for r in (sched if isinstance(sched, list) else [])
+            if isinstance(r, dict)
+        ]
+        if sched_rows:
+            self._queue.put(("schedule", sched_rows))
         self._sample_count += 1
 
     def _write_row(self, row: dict[str, Any]) -> None:
@@ -304,6 +325,34 @@ class TelemetryRecorder:
             if self._roi_file is not None:
                 self._roi_file.flush()
 
+    def _write_sched_rows(self, rows: list[dict[str, Any]]) -> None:
+        """Write+flush one sample's schedule rows. Runs ONLY on the writer thread."""
+        if self._sched_writer is not None:
+            self._sched_writer.writerows(rows)
+            if self._sched_file is not None:
+                self._sched_file.flush()
+
+    def save_attachment(self, name: str, data: bytes) -> bool:
+        """Queue ``data`` to be written into the active run folder as ``name`` (``stem-2.ext``,
+        ``-3`` ... if it exists; never overwrites). Written by the background writer, never on the
+        caller's (poll) thread. False when not recording. Not checksummed in the manifest."""
+        run_dir = self.run_dir
+        if run_dir is None:
+            return False
+        self._queue.put(("attach", (run_dir, name, data)))
+        return True
+
+    def _write_attachment(self, run_dir: Path, name: str, data: bytes) -> None:
+        """Runs ONLY on the writer thread."""
+        stem, dot, ext = name.rpartition(".")
+        if not dot:
+            stem, ext = name, ""
+        path, n = run_dir / name, 2
+        while path.exists():
+            path = run_dir / (f"{stem}-{n}.{ext}" if ext else f"{stem}-{n}")
+            n += 1
+        path.write_bytes(data)
+
     def _writer_loop(self) -> None:
         """Drain the row queue to disk until stopped AND empty, so no queued row is lost on stop."""
         while not self._writer_stop.is_set() or not self._queue.empty():
@@ -314,6 +363,10 @@ class TelemetryRecorder:
             try:
                 if kind == "roi":
                     self._write_roi_rows(payload)
+                elif kind == "schedule":
+                    self._write_sched_rows(payload)
+                elif kind == "attach":
+                    self._write_attachment(*payload)
                 else:
                     self._write_row(payload)
             except Exception:  # noqa: BLE001 - a failed write must not kill the writer thread
@@ -389,6 +442,10 @@ class TelemetryRecorder:
             self._roi_file.close()
             self._roi_file = None
         self._roi_writer = None
+        if self._sched_file is not None:
+            self._sched_file.close()
+            self._sched_file = None
+        self._sched_writer = None
 
         extra_files: list[str] = []
         for fn in self._finalizers:
@@ -404,6 +461,7 @@ class TelemetryRecorder:
             "events.json": _sha256(run_dir / "events.json"),
             "telemetry.csv": _sha256(run_dir / "telemetry.csv"),
             "roi_temps.csv": _sha256(run_dir / "roi_temps.csv"),
+            "schedule.csv": _sha256(run_dir / "schedule.csv"),
         }
         for name in extra_files:
             checksums[name] = _sha256(run_dir / name)

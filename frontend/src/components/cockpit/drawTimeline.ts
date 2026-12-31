@@ -5,6 +5,7 @@
 import { mmss } from "../../lib/cockpit/format.ts";
 import type { CockpitSample } from "../../lib/cockpit/history.ts";
 import { gapSegments, minMaxIndices } from "../../lib/cockpit/plotPrep.ts";
+import { trustSegments } from "../../lib/cockpit/schedule.ts";
 import { axisStep, tempRange, tickStep, timeWindow, type WindowMode } from "../../lib/cockpit/timeline.ts";
 
 /** Longer than this between samples = the link dropped: lines lift and the forward fill breaks
@@ -14,6 +15,8 @@ const MAX_GAP_S = 5;
 /** Watched-ROI colours and dashes, in watch order (mockup v4). The first is the --ck-core token. */
 export const WATCH_COLORS = ["var(--ck-core)", "#f78c6c", "#c3e88d", "#82aaff"];
 export const WATCH_DASH: number[][] = [[], [2, 3], [6, 3], [1, 2]];
+/** Schedule regions drawn together ("all"): one colour per region, measured solid, expected dashed. */
+export const SCHED_COLORS = ["#ffcb6b", "#89ddff", "#f07178", "#c3e88d", "#82aaff", "#c792ea"];
 const REFL_MAX_PCT = 6; // right axis: reflected % of forward, clamped (mockup v4)
 
 export interface TimelineInput {
@@ -27,6 +30,17 @@ export interface TimelineInput {
   retunes: number[];
   /** Replay: the cursor (ns from the run start). The whole run is shown, the future greyed. */
   cursorNs?: number | null;
+  /** Simulation schedule: the file regions to draw (expected vs measured) and the temperature
+   *  above which the model is not calibrated (expected drawn dotted there). */
+  sched?: { regions: string[]; trustedBelowC: number | null } | null;
+}
+
+/** Colours for the drawn schedule regions. One region: measured in the foreground colour (the
+ *  control-ROI part line already uses --accent), expected in the simulation colour. */
+export function schedColors(n: number, k: number): { meas: string; exp: string } {
+  if (n <= 1) return { meas: "var(--fg)", exp: "var(--ck-shadow)" };
+  const c = SCHED_COLORS[k % SCHED_COLORS.length];
+  return { meas: c, exp: c };
 }
 
 function css(el: Element, v: string): string {
@@ -68,9 +82,11 @@ export function drawTimeline(cv: HTMLCanvasElement, inp: TimelineInput): void {
   const vis = buf.filter((s) => ts(s) >= tStart && ts(s) <= tEnd);
 
   const temps: (number | null)[] = [];
+  const schedRegions = inp.sched?.regions ?? [];
   for (const s of vis) {
     temps.push(s.part);
     for (const w of inp.watch) temps.push(s.watch[w] ?? null);
+    for (const r of schedRegions) temps.push(s.sched?.[r]?.exp ?? null, s.sched?.[r]?.meas ?? null);
   }
   const [tLo, tHi] = tempRange(temps, inp.hlines.map((h) => h.c));
   const Yt = (c: number) => top + (1 - (c - tLo) / (tHi - tLo)) * (split - 14 - top);
@@ -78,6 +94,7 @@ export function drawTimeline(cv: HTMLCanvasElement, inp: TimelineInput): void {
   for (const s of vis) {
     if (Number.isFinite(s.fwd)) pMax = Math.max(pMax, s.fwd);
     if (inp.showSuggest && s.suggest != null) pMax = Math.max(pMax, s.suggest);
+    if (inp.sched && s.plan != null) pMax = Math.max(pMax, s.plan);
   }
   const pHi = Math.ceil(pMax / 20) * 20 + 10;
   const Yp = (w: number) => split + 4 + (1 - w / pHi) * (bot - split - 4);
@@ -153,11 +170,36 @@ export function drawTimeline(cv: HTMLCanvasElement, inp: TimelineInput): void {
   ctx.globalAlpha = 1;
   line((s) => s.fwd, Yp, fwdCol, [], 0.7);
   if (inp.showSuggest) line((s) => s.suggest, Yp, col("var(--ck-shadow)"), [5, 4], 0.9);
+  if (inp.sched) line((s) => s.plan ?? null, Yp, col("var(--ck-shadow)"), [4, 3], 0.8);
   line((s) => (s.rf && s.fwd > 1 ? (100 * s.rev) / s.fwd : null), Yr, col("var(--trace-refl)"), [], 0.9);
 
   // Temperature lane: watched ROIs under the part.
   inp.watch.forEach((w, k) => line((s) => s.watch[w] ?? null, Yt, col(WATCH_COLORS[k % 4]), WATCH_DASH[k % 4], 0.8));
   line((s) => s.part, Yt, col("var(--accent)"), [], 1);
+
+  // Simulation schedule: expected (dashed; dotted above the calibrated range) and measured (solid).
+  if (inp.sched && schedRegions.length) {
+    const thr = inp.sched.trustedBelowC;
+    if (thr != null && thr >= tLo && thr <= tHi) {
+      ctx.globalAlpha = 0.5; ctx.strokeStyle = col("var(--muted)"); ctx.lineWidth = 1; ctx.setLineDash([2, 4]);
+      ctx.beginPath(); ctx.moveTo(L, Yt(thr)); ctx.lineTo(W - R, Yt(thr)); ctx.stroke();
+      ctx.setLineDash([]); ctx.globalAlpha = 1;
+      ctx.fillStyle = col("var(--muted)");
+      ctx.fillText(`model calibrated below ${thr} °C`, W - R - 170, Yt(thr) - 3);
+    }
+    schedRegions.forEach((r, k) => {
+      const c = schedColors(schedRegions.length, k);
+      const pts = vis.map((s) => ({ t: ts(s), c: s.sched?.[r]?.exp ?? null }));
+      ctx.strokeStyle = col(c.exp); ctx.lineWidth = 2;
+      for (const seg of trustSegments(pts, thr)) {
+        ctx.setLineDash(seg[0]?.trusted ? [7, 4] : [2, 5]); ctx.beginPath();
+        seg.forEach((p, i) => (i ? ctx.lineTo(X(p.t), Yt(p.c as number)) : ctx.moveTo(X(p.t), Yt(p.c as number))));
+        ctx.stroke();
+      }
+      ctx.setLineDash([]);
+      line((s) => s.sched?.[r]?.meas ?? null, Yt, col(c.meas), [], 1);
+    });
+  }
 
   // Retune ticks just above the power lane.
   ctx.fillStyle = col("var(--fg)");
