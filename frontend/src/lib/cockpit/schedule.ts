@@ -66,8 +66,13 @@ const REASON: Record<Exclude<ReadingStatus, "ok" | "not_in_feed">, string> = {
 };
 
 /** The difference column: the backend's words, or why there is none. Never advice. */
-export function statusText(r: ReadingRow): string {
-  if (r.status === "ok") return r.diff ?? "no expected value now";
+export function statusText(r: ReadingRow, clockState?: ScheduleClockSnap["state"]): string {
+  if (r.status === "ok" && r.diff == null) {
+    if (clockState === "waiting") return "waiting for RF on";
+    if (clockState === "already_warm") return "part already warm: no comparison";
+    return "past the simulated time";
+  }
+  if (r.status === "ok") return r.diff as string;
   if (r.status === "not_in_feed") return `no reading: camera region ${r.roi ?? "?"} is not in the camera list`;
   return REASON[r.status] ?? "no reading";
 }

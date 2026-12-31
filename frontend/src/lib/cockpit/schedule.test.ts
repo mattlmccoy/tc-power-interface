@@ -11,7 +11,11 @@ const row = (o: Partial<ReadingRow>): ReadingRow => ({
 
 test("every status reads as words, over range as hot", () => {
   assert.equal(statusText(row({})), "12 °C cooler");
-  assert.equal(statusText(row({ status: "ok", expected_c: null, diff: null })), "no expected value now");
+  const noExp = row({ status: "ok", expected_c: null, diff: null });
+  assert.equal(statusText(noExp, "waiting"), "waiting for RF on");
+  assert.equal(statusText(noExp, "already_warm"), "part already warm: no comparison");
+  assert.equal(statusText(noExp, "running"), "past the simulated time");
+  assert.equal(statusText(noExp, "done"), "past the simulated time");
   assert.equal(statusText(row({ status: "over_range" })), "hotter than the camera can read");
   assert.equal(statusText(row({ status: "not_matched", roi: null })), "no reading: not matched to a camera region");
   assert.equal(statusText(row({ status: "not_in_feed", roi: "bar9" })), "no reading: camera region bar9 is not in the camera list");

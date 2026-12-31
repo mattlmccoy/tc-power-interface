@@ -10,8 +10,9 @@ import type { CockpitSample } from "../../lib/cockpit/history.ts";
 import { retuneNs } from "../../lib/cockpit/live.ts";
 import { plateauForAxis } from "../../lib/cockpit/plotPrep.ts";
 import type { Shadow } from "../../lib/cockpit/shadowText.ts";
+import type { ScheduleBlock } from "../../lib/cockpit/schedule.ts";
 import { showLevelsOffLine, type WindowMode } from "../../lib/cockpit/timeline.ts";
-import { drawTimeline, WATCH_COLORS } from "./drawTimeline.ts";
+import { drawTimeline, schedColors, WATCH_COLORS } from "./drawTimeline.ts";
 
 export interface TimelineReplay {
   /** Cursor, seconds from the run start. */
@@ -30,6 +31,8 @@ interface Props {
   watch: string[];
   controlRoi: string | null;
   replay?: TimelineReplay;
+  /** Live only: the loaded simulation schedule (null/absent = none). */
+  schedule?: ScheduleBlock | null;
 }
 
 const Sw = ({ color, dash }: { color: string; dash?: boolean }) => (
@@ -38,8 +41,13 @@ const Sw = ({ color, dash }: { color: string; dash?: boolean }) => (
 
 const fin = (x: number | null | undefined): x is number => x != null && Number.isFinite(x);
 
-export function CockpitTimeline({ buf, mode, shadow, targetC, watch, controlRoi, replay }: Props) {
+export function CockpitTimeline({ buf, mode, shadow, targetC, watch, controlRoi, replay, schedule }: Props) {
   const [win, setWin] = useState<WindowMode>("15");
+  const regionNames = schedule?.file ? schedule.regions.map((r) => r.region) : [];
+  const [pick, setPick] = useState<string>(""); // "" = the first region, "*" = all
+  const drawn = !schedule ? [] : pick === "*" ? regionNames : regionNames.includes(pick) ? [pick] : regionNames.slice(0, 1);
+  const sched = schedule ? { regions: drawn, trustedBelowC: schedule.file.trusted_below_c } : null;
+  const schedKey = sched ? `${drawn.join("|")}@${sched.trustedBelowC}` : "";
   const cv = useRef<HTMLCanvasElement>(null);
   const retunes = useMemo(() => retuneNs(buf), [buf]);
   const hlines: { c: number; kind: "target" | "plateau" }[] = [];
@@ -64,13 +72,13 @@ export function CockpitTimeline({ buf, mode, shadow, targetC, watch, controlRoi,
   // through the ref, so a new sample neither paints twice nor re-creates the observer.
   const paintRef = useRef<() => void>(() => {});
   paintRef.current = () => {
-    if (cv.current) drawTimeline(cv.current, { buf, win, watch, hlines, showSuggest, retunes, cursorNs });
+    if (cv.current) drawTimeline(cv.current, { buf, win, watch, hlines, showSuggest, retunes, cursorNs, sched });
   };
   useEffect(() => {
     paintRef.current();
     // hlines is rebuilt each render; hkey carries its content.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [buf, win, watch.join("|"), hkey, showSuggest, retunes, cursorNs]);
+  }, [buf, win, watch.join("|"), hkey, showSuggest, retunes, cursorNs, schedKey]);
   useEffect(() => {
     const el = cv.current;
     if (!el) return;
@@ -87,6 +95,16 @@ export function CockpitTimeline({ buf, mode, shadow, targetC, watch, controlRoi,
         {replay ? (
           <span className="mono ck-cursortxt">cursor {mmss(replay.cursorS)}</span>
         ) : (
+          <span className="ck-tl-tools">
+          {schedule && regionNames.length > 0 && (
+            <label className="ck-sched-pick">
+              <span className="ck-lbl">Draw region</span>
+              <select value={pick === "*" || regionNames.includes(pick) ? pick : ""} onChange={(e) => setPick(e.target.value)}>
+                {regionNames.map((n, i) => <option key={n} value={i === 0 ? "" : n}>{n}</option>)}
+                {regionNames.length > 1 && <option value="*">all {regionNames.length}</option>}
+              </select>
+            </label>
+          )}
           <span className="seg" role="tablist" aria-label="Timeline window">
             <button className={`seg-btn ${win === "15" ? "on" : ""}`} role="tab" aria-selected={win === "15"} onClick={() => setWin("15")}>
               Last 15 min
@@ -94,6 +112,7 @@ export function CockpitTimeline({ buf, mode, shadow, targetC, watch, controlRoi,
             <button className={`seg-btn ${win === "all" ? "on" : ""}`} role="tab" aria-selected={win === "all"} onClick={() => setWin("all")}>
               Whole run (since page opened or run start)
             </button>
+          </span>
           </span>
         )}
       </h2>
@@ -111,6 +130,16 @@ export function CockpitTimeline({ buf, mode, shadow, targetC, watch, controlRoi,
         {targetMode && <span><Sw color="var(--ck-shadow)" dash />Shadow suggestion (confidence ≥ 30 %)</span>}
         <span><Sw color="var(--trace-refl)" />Reflected % (right)</span>
         <span><span className="ck-sw ck-tick" />Retune</span>
+        {sched && drawn.map((r, k) => {
+          const c = schedColors(drawn.length, k);
+          return (
+            <span key={`s-${r}`}>
+              <Sw color={c.meas} />{r} · camera <Sw color={c.exp} dash />expected (simulation; dotted where not calibrated)
+            </span>
+          );
+        })}
+        {sched && <span><Sw color="var(--ck-shadow)" dash />Planned W (file)</span>}
+        {sched && schedule?.file.note && <span className="ck-sched-note" title={schedule.file.note}>Model: {schedule.file.note}</span>}
       </div>
     </section>
   );
