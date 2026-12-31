@@ -3,6 +3,21 @@
 TC Power Interface (RF generator, matching network and closed-loop control). Newest first.
 Versions before 0.13.0 predate this repository's history (imported 2026-09-30).
 
+## 0.22.0 (unreleased)
+
+Simulation vs camera, display only. Nothing here sets power or turns RF on or off.
+
+### Added
+- **Simulation vs camera** panel on the Closed-loop page. Load a simulation heating schedule (`heating-schedule/1`, JSON); TC-POWER shows its file name, date and SHA-256, the planned power, the time to the next step and the schedule position in RF-on time.
+- Each region in the file is matched by hand to a camera region. Per region: camera temperature, expected temperature and the difference ("13 °C cooler"), or why there is no reading (not matched, no camera, old picture, hotter than the camera can read).
+- The run timeline draws the expected curve (dotted above the temperature the model is calibrated for) beside the measured one, and the planned power in the power lane. An optional `note` from the file is shown with the curve.
+- Notes for a part that was already warm when the file was loaded, an RF pause (the curves no longer compare after it) and a start temperature more than 3 °C from the simulation's.
+- **Set run clock** from the file's total step time (the existing reminder; it never turns RF off).
+- Run records keep the file (`schedule.json`), its SHA-256 and schedule state in `telemetry.csv`, and expected vs measured per region in `schedule.csv`.
+
+### Changed
+- The camera roster also carries each region's hottest pixel and over-range flag, plus the feed's health, for display. The temperature loop's inputs are unchanged.
+
 ## 0.21.0 (2026-12-23)
 
 Temperature loop made fail safe. Auto mode stays locked, and none of this has been tested on hardware yet.
