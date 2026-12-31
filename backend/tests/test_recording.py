@@ -292,8 +292,8 @@ def test_cockpit_columns_are_appended_and_unknown_is_blank(tmp_path):
     })
     rec.stop()
     header = (run / "telemetry.csv").read_text().splitlines()[0].split(",")
-    assert header[-19:-7] == _COCKPIT_TAIL
-    assert header[:-19] == _PRE_COCKPIT_HEADER  # old layout first, byte-identical, in order
+    assert header[-24:-12] == _COCKPIT_TAIL  # v0.22: 5 sched_* appended
+    assert header[:-24] == _PRE_COCKPIT_HEADER  # old layout first, byte-identical, in order
     row = next(csv.DictReader((run / "telemetry.csv").open()))
     assert row["setpoint_w"] == "40" and row["part_temp_c"] == "41.2" and row["shadow_k"] == ""
 
@@ -310,7 +310,7 @@ def test_room_temperature_decision_columns_come_last(tmp_path):
                 "cockpit": {"shadow_amb_c": 22.83, "shadow_amb_src": "part_at_rest"}})
     rec.stop()
     header = (run / "telemetry.csv").read_text().splitlines()[0].split(",")
-    assert header[-7:-5] == ["shadow_amb_c", "shadow_amb_src"]  # clock and loop columns follow
+    assert header[-12:-10] == ["shadow_amb_c", "shadow_amb_src"]  # clock and loop columns follow
     rows = list(csv.DictReader((run / "telemetry.csv").open()))
     assert [(r["shadow_amb_c"], r["shadow_amb_src"]) for r in rows] == [
         ("", "unknown:part_cooling"), ("22.83", "part_at_rest")]
@@ -454,7 +454,7 @@ def test_run_clock_columns_come_before_the_loop_reason_columns(tmp_path):
                 "cockpit": {"clock_target_s": 720.0, "clock_on_s": 12.5}})
     rec.stop()
     header = (run / "telemetry.csv").read_text().splitlines()[0].split(",")
-    assert header[-5:-3] == ["clock_target_s", "clock_on_s"]
+    assert header[-10:-8] == ["clock_target_s", "clock_on_s"]  # v0.22: 5 sched_* after
     rows = list(csv.DictReader((run / "telemetry.csv").open()))
     assert [(r["clock_target_s"], r["clock_on_s"]) for r in rows] == [("", ""), ("720.0", "12.5")]
 
@@ -470,7 +470,59 @@ def test_loop_reason_and_hottest_pixel_are_recorded_last(tmp_path):
                 "thermal": {"control_max_c": 151.2, "aborted": True, "reason": "cut off, 0 W"}})
     rec.stop()
     header = (run / "telemetry.csv").read_text().splitlines()[0].split(",")
-    assert header[-3:] == ["thermal_control_max_c", "thermal_aborted", "thermal_reason"]
+    assert header[-8:-5] == ["thermal_control_max_c", "thermal_aborted", "thermal_reason"]
     row = next(csv.DictReader((run / "telemetry.csv").open()))
     assert (row["thermal_control_max_c"], row["thermal_aborted"], row["thermal_reason"]) == (
         "151.2", "True", "cut off, 0 W")
+
+
+SCHED_COLS = ["sched_file", "sched_sha256", "sched_on_s", "sched_state", "sched_plan_w"]
+
+
+def test_schedule_columns_are_appended_last(tmp_path):
+    # v0.22: which simulation file was loaded, its RF-on time and the planned power (blank = none)
+    import csv
+
+    rec = TelemetryRecorder(tmp_path)
+    run = rec.start("t", {})
+    rec.record({"telemetry": _tel(1), "state": "connected", "cockpit": {}})
+    rec.record({"telemetry": _tel(2), "state": "connected", "cockpit": {
+        "sched_file": "s.json", "sched_sha256": "ab", "sched_on_s": 1.5,
+        "sched_state": "running", "sched_plan_w": 100.0}})
+    rec.stop()
+    header = (run / "telemetry.csv").read_text().splitlines()[0].split(",")
+    assert header[-5:] == SCHED_COLS
+    rows = list(csv.DictReader((run / "telemetry.csv").open()))
+    assert [r["sched_file"] for r in rows] == ["", "s.json"]
+    assert rows[1]["sched_plan_w"] == "100.0"
+
+
+def test_schedule_sidecar_rows_and_header(tmp_path):
+    import csv
+
+    rec = TelemetryRecorder(tmp_path)
+    run = rec.start("t", {})
+    rec.record({"telemetry": _tel(1), "state": "connected", "schedule_rows": [
+        {"host_timestamp_ns": 1, "region": "bar 1", "roi": "cam1", "statistic": "mean",
+         "measured_c": 40.0, "expected_c": float("nan"), "status": "ok"},  # made-up numbers
+    ]})
+    rec.record({"telemetry": _tel(2), "state": "connected", "schedule_rows": []})
+    rec.stop()
+    text = (run / "schedule.csv").read_text()
+    assert text.splitlines()[0] == (
+        "host_timestamp_ns,region,roi,statistic,measured_c,expected_c,status")
+    rows = list(csv.DictReader((run / "schedule.csv").open()))
+    assert rows == [{"host_timestamp_ns": "1", "region": "bar 1", "roi": "cam1",
+                     "statistic": "mean", "measured_c": "40.0", "expected_c": "", "status": "ok"}]
+    assert "schedule.csv" in json.loads((run / "manifest.json").read_text())["checksums"]
+
+
+def test_save_attachment_never_overwrites(tmp_path):
+    rec = TelemetryRecorder(tmp_path)
+    assert rec.save_attachment("schedule.json", b"{}") is False  # not recording
+    run = rec.start("t", {})
+    assert rec.save_attachment("schedule.json", b"{1}") is True
+    assert rec.save_attachment("schedule.json", b"{2}") is True
+    rec.stop()
+    assert (run / "schedule.json").read_bytes() == b"{1}"
+    assert (run / "schedule-2.json").read_bytes() == b"{2}"
