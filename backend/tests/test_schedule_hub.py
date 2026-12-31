@@ -164,3 +164,22 @@ def test_the_file_note_is_in_the_snapshot():
     h = ScheduleHub()
     h.load(_raw(note="made-up note"), "x.json")
     assert h.snapshot()["file"]["note"] == "made-up note"
+
+
+def test_repeated_telemetry_timestamp_reads_as_lost_link_and_pauses():
+    # The controller keeps notifying with its LAST telemetry (rf_on True) when reads fail: a
+    # timestamp that does not advance is a lost link, not RF-on time.
+    h = ScheduleHub()
+    h.load(_raw(), "x.json")
+    t, ns = 0.0, 1
+    for _ in range(3):
+        h.tick(t, False, _roster(30.0), LIVE, tel_ns=ns); t += 0.5; ns += 1
+    for _ in range(10):
+        h.tick(t, True, _roster(30.0), LIVE, tel_ns=ns); t += 0.5; ns += 1
+    on = h.snapshot()["clock"]["on_s"]
+    ev = []
+    for _ in range(10):  # link lost: the same last sample, RF still "on" in it
+        ev += h.tick(t, True, _roster(30.0), LIVE, tel_ns=ns); t += 0.5
+    s = h.snapshot()["clock"]
+    assert s["state"] == "paused" and ("schedule_paused" in [e[0] for e in ev])
+    assert s["on_s"] <= on + 0.5

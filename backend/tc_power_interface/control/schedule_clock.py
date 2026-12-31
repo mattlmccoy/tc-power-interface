@@ -69,7 +69,7 @@ class ScheduleClock:
             self._on_s += dt
         elif dt is not None and self._state == "paused" and self._prev_rf is not True:
             self._pause_s += dt
-        if self._state != "done" and self._on_s >= self._total_s:
+        if self._state == "running" and self._on_s >= self._total_s:  # paused never un-pauses
             self._state = "done"
             events.append(("schedule_done", {}))
         if self._state == "running" and rf_on is not True:

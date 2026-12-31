@@ -568,9 +568,11 @@ def create_app(
             try:
                 src = thermal.source
                 feed_fn = getattr(src, "feed_health", None)
+                tel = snap.get("telemetry") or {}
                 for label, data in schedule_hub.tick(
-                    time.monotonic(), (snap.get("telemetry") or {}).get("rf_on"),
+                    time.monotonic(), tel.get("rf_on"),
                     tick_cache["roi_temps"], feed_fn() if callable(feed_fn) else None,
+                    tel_ns=tel.get("host_timestamp_ns"),
                 ):
                     _record_event(label, data)
                 _save_schedule_copy()

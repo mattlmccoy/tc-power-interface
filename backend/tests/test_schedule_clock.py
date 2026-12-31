@@ -86,3 +86,13 @@ def test_lost_telemetry_after_start_pauses():
     _, t = _feed(c, t, t + 5.0, True)
     ev = c.update(t, None)
     assert _labels(ev) == ["schedule_paused"] and c.snapshot()["state"] == "paused"
+
+
+def test_paused_stays_paused_even_past_the_total():
+    c = ScheduleClock(10.0)
+    _, t = _feed(c, 0.0, 1.0, False)
+    _, t = _feed(c, t, t + 5.0, True)
+    _, t = _feed(c, t, t + 2.0, False)
+    ev, t = _feed(c, t, t + 20.0, True)  # RF back on and past the end
+    assert c.snapshot()["state"] == "paused"
+    assert "schedule_done" not in _labels(ev)

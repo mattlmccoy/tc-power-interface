@@ -41,6 +41,7 @@ class ScheduleHub:
         self._start_note: str | None = None
         self._roster: list[dict[str, Any]] = []
         self._feed: dict[str, Any] | None = None
+        self._last_tel_ns: int | None = None
 
     # --- operator actions -----------------------------------------------------------------
     def load(self, raw: bytes, filename: str) -> list[Event]:
@@ -89,9 +90,15 @@ class ScheduleHub:
     # --- per poll -------------------------------------------------------------------------
     def tick(
         self, now_s: float, rf_on: bool | None, roster: list[dict[str, Any]],
-        feed: dict[str, Any] | None,
+        feed: dict[str, Any] | None, tel_ns: int | None = None,
     ) -> list[Event]:
         with self._lock:
+            # The poll loop re-sends its LAST telemetry when reads fail: a timestamp that did
+            # not advance is a lost link (RF unknown), never more RF-on time.
+            if tel_ns is not None:
+                if tel_ns == self._last_tel_ns:
+                    rf_on = None
+                self._last_tel_ns = tel_ns
             if self._sched is None or self._clock is None:
                 return []
             events = self._clock.update(now_s, rf_on)
