@@ -53,7 +53,7 @@ def test_rf_off_before_the_end_pauses_and_stays_paused():
     _, t = _feed(c, t, t + 20.5, True)
     ev, t = _feed(c, t, t + 30.0, False)
     assert _labels(ev) == ["schedule_paused"]
-    assert ev[0][1]["at_s"] == 20.5  # the interval ending at the off edge was RF-on (run-clock rule)
+    assert ev[0][1]["at_s"] == 20.5  # the off-edge interval was RF-on
     s = c.snapshot()
     assert s["state"] == "paused" and s["pause_at_s"] == 20.5
     assert 29.0 <= s["pause_s"] <= 30.0

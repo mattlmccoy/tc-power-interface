@@ -112,9 +112,11 @@ def _parse_region(r: Any, i: int) -> Region:
         raise ScheduleError(f"region {name!r}: needs at least 2 points")
     t = tuple(_num(v, f"region {name!r} rf_on_s") for v in ts)
     c = tuple(_num(v, f"region {name!r} expected_c") for v in cs)
-    if any(b <= a for a, b in zip(t, t[1:])):
+    if any(b <= a for a, b in zip(t, t[1:], strict=False)):
         raise ScheduleError(f"region {name!r}: rf_on_s must be strictly increasing")
-    return Region(name=name, where=_text(r.get("where")), statistic=stat, rf_on_s=t, expected_c=c)
+    return Region(
+        name=name, where=_text(r.get("where")), statistic=stat, rf_on_s=t, expected_c=c
+    )
 
 
 def parse_schedule(raw: bytes, filename: str) -> Schedule:

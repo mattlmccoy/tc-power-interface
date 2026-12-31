@@ -229,8 +229,11 @@ def test_poller_retains_the_per_roi_temp_roster():
     src = FlirPollingSource("http://x", roi_name=ROI, _get=_FakeGet([_payload()]))
     src.poll_once()
     roster = src.latest_roi_temps()
-    assert {"name": "circle_medium_small", "mean_c": 182.5, "valid": True} in roster
-    assert {"name": "circle_large_powder", "mean_c": 150.0, "valid": True} in roster
+    # v0.22: each entry also carries max_c and over_range (the schedule display reads them)
+    assert {"name": "circle_medium_small", "mean_c": 182.5, "max_c": 190.1,
+            "over_range": False, "valid": True} in roster
+    assert {"name": "circle_large_powder", "mean_c": 150.0, "max_c": 160.0,
+            "over_range": False, "valid": True} in roster
     assert len(roster) == 3
 
 
@@ -249,7 +252,8 @@ def test_thermal_extra_surfaces_control_max_c_and_roster():
     src.poll_once()
     extra = thermal_extra(src)
     assert extra["control_max_c"] == 190.1
-    assert {"name": ROI, "mean_c": 182.5, "valid": True} in extra["roi_temps"]
+    assert {"name": ROI, "mean_c": 182.5, "max_c": 190.1, "over_range": False,
+            "valid": True} in extra["roi_temps"]
 
 
 def test_thermal_extra_defaults_when_source_lacks_the_fields():
@@ -285,3 +289,30 @@ def test_control_sample_carries_the_hottest_pixel_and_is_invalid_without_one():
         sample, max_c = select_control_temp(_payload(max_c=missing), ROI)
         assert sample.valid is False and max_c is None
     assert select_control_temp(_payload(mean_c=float("nan")), ROI)[0].valid is False
+
+
+def test_roster_marks_an_over_range_roi():
+    src = FlirPollingSource("http://x", roi_name=ROI, _get=_FakeGet([_LIVE_SATURATED_CONTROL]))
+    src.poll_once()
+    sat = next(r for r in src.latest_roi_temps() if r["name"] == ROI)
+    assert sat == {"name": ROI, "mean_c": None, "max_c": None, "over_range": True, "valid": False}
+
+
+def test_feed_health_reports_the_last_payload_and_its_poll_age():
+    now = [100.0]
+    src = FlirPollingSource("http://x", roi_name=None, _clock=lambda: now[0],
+                            _get=_FakeGet([_LIVE_A70_HEALTHY, RuntimeError("net")]))
+    assert src.feed_health() == {"live": False, "stale": True, "age_ms": None, "poll_age_s": None}
+    src.poll_once()
+    now[0] = 100.5
+    assert src.feed_health() == {"live": True, "stale": False, "age_ms": 61.9, "poll_age_s": 0.5}
+    src.poll_once()  # a failed poll does not refresh it
+    now[0] = 104.0
+    assert src.feed_health()["poll_age_s"] == 4.0
+
+
+def test_feed_health_of_a_feed_without_a_camera():
+    src = FlirPollingSource("http://x", roi_name=None, _get=_FakeGet([_LIVE_NO_CAMERA_ROSTER]))
+    src.poll_once()
+    h = src.feed_health()
+    assert h["live"] is False and h["stale"] is True and h["age_ms"] is None
