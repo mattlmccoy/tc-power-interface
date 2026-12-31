@@ -69,8 +69,8 @@ def region_readings(
             status = "not_matched"
         elif reason is not None:
             status = reason
-        elif roi not in by_name:
-            status = "not_in_feed"
+        elif roi not in by_name or (feed is not None and roi not in feed.get("names", [roi])):
+            status = "not_in_feed"  # absent from the LATEST poll, even if the kept roster has it
         elif by_name[roi].get("over_range"):
             status = "over_range"
         else:

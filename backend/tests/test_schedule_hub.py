@@ -172,14 +172,23 @@ def test_repeated_telemetry_timestamp_reads_as_lost_link_and_pauses():
     h = ScheduleHub()
     h.load(_raw(), "x.json")
     t, ns = 0.0, 1
+
+    def tick(rf, advance=True):
+        nonlocal t, ns
+        out = h.tick(t, rf, _roster(30.0), LIVE, tel_ns=ns)
+        t += 0.5
+        if advance:
+            ns += 1
+        return out
+
     for _ in range(3):
-        h.tick(t, False, _roster(30.0), LIVE, tel_ns=ns); t += 0.5; ns += 1
+        tick(False)
     for _ in range(10):
-        h.tick(t, True, _roster(30.0), LIVE, tel_ns=ns); t += 0.5; ns += 1
+        tick(True)
     on = h.snapshot()["clock"]["on_s"]
     ev = []
     for _ in range(10):  # link lost: the same last sample, RF still "on" in it
-        ev += h.tick(t, True, _roster(30.0), LIVE, tel_ns=ns); t += 0.5
+        ev += tick(True, advance=False)
     s = h.snapshot()["clock"]
     assert s["state"] == "paused" and ("schedule_paused" in [e[0] for e in ev])
     assert s["on_s"] <= on + 0.5

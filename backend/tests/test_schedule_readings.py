@@ -102,3 +102,10 @@ def test_start_note_only_when_more_than_3_c_apart():
     )
     near = region_readings(s, {"bar 1": "cam1"}, [_roi(mean_c=24.0)], LIVE, 0.0)
     assert start_note(s, near) is None
+
+
+def test_a_region_missing_from_the_latest_poll_is_not_in_feed_even_if_the_roster_kept_it():
+    feed = {**LIVE, "names": []}  # the latest live poll had no regions; the roster is the old one
+    assert _one(_sched(), {"bar 1": "cam1"}, [_roi()], feed=feed)["status"] == "not_in_feed"
+    fresh = {**LIVE, "names": ["cam1"]}
+    assert _one(_sched(), {"bar 1": "cam1"}, [_roi()], feed=fresh)["status"] == "ok"

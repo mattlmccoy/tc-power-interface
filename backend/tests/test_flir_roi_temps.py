@@ -302,10 +302,13 @@ def test_feed_health_reports_the_last_payload_and_its_poll_age():
     now = [100.0]
     src = FlirPollingSource("http://x", roi_name=None, _clock=lambda: now[0],
                             _get=_FakeGet([_LIVE_A70_HEALTHY, RuntimeError("net")]))
-    assert src.feed_health() == {"live": False, "stale": True, "age_ms": None, "poll_age_s": None}
+    def health():
+        return {k: v for k, v in src.feed_health().items() if k != "names"}
+
+    assert health() == {"live": False, "stale": True, "age_ms": None, "poll_age_s": None}
     src.poll_once()
     now[0] = 100.5
-    assert src.feed_health() == {"live": True, "stale": False, "age_ms": 61.9, "poll_age_s": 0.5}
+    assert health() == {"live": True, "stale": False, "age_ms": 61.9, "poll_age_s": 0.5}
     src.poll_once()  # a failed poll does not refresh it
     now[0] = 104.0
     assert src.feed_health()["poll_age_s"] == 4.0
@@ -316,3 +319,12 @@ def test_feed_health_of_a_feed_without_a_camera():
     src.poll_once()
     h = src.feed_health()
     assert h["live"] is False and h["stale"] is True and h["age_ms"] is None
+
+
+def test_feed_health_names_the_regions_in_the_latest_poll_even_when_none():
+    empty = {**_LIVE_A70_HEALTHY, "rois": []}
+    src = FlirPollingSource("http://x", roi_name=None, _get=_FakeGet([_LIVE_A70_HEALTHY, empty]))
+    src.poll_once()
+    assert "transformer" in src.feed_health()["names"]
+    src.poll_once()  # every region deleted: the kept roster must not look current
+    assert src.feed_health()["names"] == []

@@ -124,7 +124,7 @@ class FlirPollingSource:
         self._roi_names: list[str] = []
         self._roi_temps: list[dict[str, Any]] = []
         # Feed health for display only (the schedule panel); never read by the control path.
-        self._feed: dict[str, Any] = {"live": False, "stale": True, "age_ms": None}
+        self._feed: dict[str, Any] = {"live": False, "stale": True, "age_ms": None, "names": []}
         self._feed_at: float | None = None
         self._lock = threading.Lock()
         self._stop = threading.Event()
@@ -170,6 +170,8 @@ class FlirPollingSource:
                 "live": bool(payload.get("live", False)),
                 "stale": bool(payload.get("stale", False)),
                 "age_ms": None if age is None else float(age),
+                # this poll's region names (may be empty), unlike the roster which is kept
+                "names": list(names),
             }
             if self.roi_name:
                 sample, max_c = select_control_temp(
@@ -199,7 +201,7 @@ class FlirPollingSource:
         camera" / "old picture" instead of showing roster values that outlived the camera."""
         with self._lock:
             age = None if self._feed_at is None else round(self._clock() - self._feed_at, 3)
-            return {**self._feed, "poll_age_s": age}
+            return {**self._feed, "names": list(self._feed["names"]), "poll_age_s": age}
 
     def read(self) -> TemperatureSample:
         with self._lock:
