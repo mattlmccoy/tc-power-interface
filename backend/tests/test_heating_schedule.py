@@ -135,3 +135,12 @@ def test_planned_power_follows_the_steps():
     assert planned_power(s, 600.0) == {
         "power_w": None, "next_w": None, "s_to_next": None, "step_index": None, "done": True,
     }
+
+
+def test_optional_note_is_kept_and_checked():
+    assert parse_schedule(_raw(_doc()), "x.json").note == ""
+    assert parse_schedule(_raw(_doc(note="model note")), "x.json").note == "model note"
+    with pytest.raises(ScheduleError, match="note"):
+        parse_schedule(_raw(_doc(note=5)), "x.json")
+    with pytest.raises(ScheduleError, match="note"):
+        parse_schedule(_raw(_doc(note="x" * 301)), "x.json")

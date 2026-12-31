@@ -158,3 +158,9 @@ def test_clear():
 
 def test_the_hub_cannot_reach_the_generator():
     assert "controller" not in inspect.getsource(hub_mod).lower()
+
+
+def test_the_file_note_is_in_the_snapshot():
+    h = ScheduleHub()
+    h.load(_raw(note="made-up note"), "x.json")
+    assert h.snapshot()["file"]["note"] == "made-up note"

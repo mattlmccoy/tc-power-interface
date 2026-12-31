@@ -17,6 +17,7 @@ from typing import Any
 FORMAT = "heating-schedule/1"
 MAX_BYTES = 1_000_000
 STATISTICS = ("mean", "max")
+MAX_NOTE = 300
 
 
 class ScheduleError(ValueError):
@@ -52,6 +53,9 @@ class Schedule:
     trusted_below_c: float | None
     regions: tuple[Region, ...]
     raw: bytes
+    #: Optional words from the simulation, shown beside the expected curve (e.g. what the model
+    #: cannot show). Kept in the file so no result is written into this public code.
+    note: str = ""
 
     @property
     def total_s(self) -> float:
@@ -139,6 +143,9 @@ def parse_schedule(raw: bytes, filename: str) -> Schedule:
     names = [r.name for r in regions]
     if len(set(names)) != len(names):
         raise ScheduleError("duplicate region names")
+    note = doc.get("note", "")
+    if not isinstance(note, str) or len(note) > MAX_NOTE:
+        raise ScheduleError(f"note must be text of at most {MAX_NOTE} characters")
     limits = doc.get("limits") if isinstance(doc.get("limits"), dict) else {}
     return Schedule(
         filename=filename,
@@ -153,6 +160,7 @@ def parse_schedule(raw: bytes, filename: str) -> Schedule:
         trusted_below_c=_opt_num(doc.get("model_trusted_below_c"), "model_trusted_below_c"),
         regions=regions,
         raw=raw,
+        note=note,
     )
 
 

@@ -130,7 +130,7 @@ class ScheduleHub:
             return {
                 "file": {
                     "filename": s.filename, "sha256": s.sha256, "part": s.part, "made": s.made,
-                    "simulation": s.simulation, "ambient_c": s.ambient_c,
+                    "simulation": s.simulation, "ambient_c": s.ambient_c, "note": s.note,
                     "limits": {"surface_max_c": s.surface_max_c, "rf_on_minutes": s.rf_on_minutes},
                     "trusted_below_c": s.trusted_below_c, "total_s": s.total_s,
                     "steps": [{"power_w": st.power_w, "seconds": st.seconds} for st in s.steps],
