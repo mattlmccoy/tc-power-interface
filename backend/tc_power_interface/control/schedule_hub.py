@@ -174,6 +174,18 @@ class ScheduleHub:
                 for r in self._readings
             ]
 
-    def raw(self) -> tuple[str, bytes] | None:
+    def raw(self) -> tuple[str, bytes, str] | None:
+        """(filename, exact bytes, sha256) of the loaded file, read together."""
         with self._lock:
-            return None if self._sched is None else (self._sched.filename, self._sched.raw)
+            s = self._sched
+            return None if s is None else (s.filename, s.raw, s.sha256)
+
+    def load_event(self) -> tuple[str, dict[str, Any]] | None:
+        """The ``schedule_loaded`` event for the loaded file (for each run that gets a copy)."""
+        with self._lock:
+            s = self._sched
+            if s is None:
+                return None
+            return ("schedule_loaded", {
+                "filename": s.filename, "sha256": s.sha256, "part": s.part, "made": s.made,
+            })

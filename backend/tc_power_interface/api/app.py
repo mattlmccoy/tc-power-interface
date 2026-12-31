@@ -563,6 +563,7 @@ def create_app(
         # schedule values. The loaded file is copied into each run folder once.
         schedule_hub = app.state.schedule_hub = ScheduleHub()
         sched_saved: dict[str, Any] = {"key": None}
+        sched_save_lock = threading.Lock()
 
         def _schedule_tick(snap: dict[str, Any]) -> None:
             try:
@@ -580,22 +581,19 @@ def create_app(
                 _log_cockpit_failure("schedule")
 
         def _save_schedule_copy() -> None:
-            raw = schedule_hub.raw()
-            run_dir = recorder.run_dir
-            if raw is None or run_dir is None:
-                return
-            snap = schedule_hub.snapshot()
-            key = (str(run_dir), snap["file"]["sha256"] if snap else None)
-            if sched_saved["key"] == key:
-                return
-            sched_saved["key"] = key
-            recorder.save_attachment("schedule.json", raw[1])
-            if snap:
-                f = snap["file"]
-                _record_event("schedule_loaded", {
-                    "filename": f["filename"], "sha256": f["sha256"], "part": f["part"],
-                    "made": f["made"],
-                })
+            """Once per (run, file): copy the file into the run and record its load event. The
+            ONLY place schedule_loaded is recorded. Called from the poll and API threads."""
+            with sched_save_lock:
+                raw, ev = schedule_hub.raw(), schedule_hub.load_event()
+                run_dir = recorder.run_dir
+                if raw is None or ev is None or run_dir is None or ev[1]["sha256"] != raw[2]:
+                    return  # nothing to copy, or a load raced between the two reads
+                key = (str(run_dir), raw[2])
+                if sched_saved["key"] == key:
+                    return
+                sched_saved["key"] = key
+                recorder.save_attachment("schedule.json", raw[1])
+                _record_event(*ev)
 
         app.state.save_schedule_copy = _save_schedule_copy
         controller.add_listener(_schedule_tick)
@@ -1287,12 +1285,12 @@ def create_app(
     @app.post("/api/schedule")
     def load_schedule(body: ScheduleLoadBody) -> dict[str, Any]:
         try:
-            events = app.state.schedule_hub.load(body.content.encode("utf-8"), body.filename)
+            app.state.schedule_hub.load(body.content.encode("utf-8"), body.filename)
         except ScheduleError as exc:
             raise HTTPException(400, str(exc)) from exc
-        reply = _schedule_reply(events)
+        # The load event is recorded with the file copy (once per run), not here.
         app.state.save_schedule_copy()  # loaded during a recording: copy it in now
-        return reply
+        return _schedule_reply([])
 
     @app.post("/api/schedule/match")
     def match_schedule(body: ScheduleMatchBody) -> dict[str, Any]:

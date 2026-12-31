@@ -122,3 +122,15 @@ def test_the_schedule_never_touches_the_generator(tmp_path):
         c.post("/api/schedule/restart")
         c.delete("/api/schedule")
         assert calls == []
+
+
+def test_loading_during_a_recording_records_one_load_event_and_one_copy(tmp_path):
+    with _client(tmp_path) as c:
+        assert _wait_for(lambda: c.get("/api/status").json()["controller"]["telemetry"])
+        run = c.post("/api/recording/start", json={"name": "t"}).json()["run"]
+        _load(c)
+        time.sleep(0.4)  # several poll ticks after the load
+        c.post("/api/recording/stop")
+        events = json.loads((tmp_path / run / "events.json").read_text())
+        assert [e["label"] for e in events].count("schedule_loaded") == 1
+        assert sorted(p.name for p in (tmp_path / run).glob("schedule*.json")) == ["schedule.json"]

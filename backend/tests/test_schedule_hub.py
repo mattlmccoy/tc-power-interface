@@ -62,7 +62,7 @@ def test_load_reports_the_file():
                                   {"power_w": 50.0, "seconds": 60.0}]
     assert s["clock"]["state"] == "waiting" and s["plan"]["power_w"] == 100.0
     assert s["regions"][0]["status"] == "not_matched" and s["notes"] == []
-    assert h.raw() == ("bars.json", _raw())
+    assert h.raw()[:2] == ("bars.json", _raw()) and len(h.raw()[2]) == 64
 
 
 def test_a_bad_file_keeps_the_previous_schedule():

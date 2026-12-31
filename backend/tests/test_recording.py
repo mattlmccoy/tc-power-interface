@@ -526,3 +526,24 @@ def test_save_attachment_never_overwrites(tmp_path):
     rec.stop()
     assert (run / "schedule.json").read_bytes() == b"{1}"
     assert (run / "schedule-2.json").read_bytes() == b"{2}"
+
+
+def test_save_attachment_writes_on_the_writer_thread_not_the_callers(tmp_path, monkeypatch):
+    # A slow (Dropbox-synced) write on the controller poll thread once tripped the staleness
+    # watchdog: attachments go through the background writer like every other row.
+    import pathlib
+
+    seen = []
+    real = pathlib.Path.write_bytes
+
+    def spy(self, data):
+        seen.append(threading.current_thread().name)
+        return real(self, data)
+
+    monkeypatch.setattr(pathlib.Path, "write_bytes", spy)
+    rec = TelemetryRecorder(tmp_path)
+    run = rec.start("t", {})
+    assert rec.save_attachment("schedule.json", b"{}") is True
+    rec.stop()
+    assert (run / "schedule.json").read_bytes() == b"{}"
+    assert seen and threading.current_thread().name not in seen

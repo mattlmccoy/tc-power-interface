@@ -333,11 +333,17 @@ class TelemetryRecorder:
                 self._sched_file.flush()
 
     def save_attachment(self, name: str, data: bytes) -> bool:
-        """Write ``data`` into the active run folder as ``name`` (``stem-2.ext``, ``-3`` ... if it
-        exists; never overwrites). False when not recording. Not checksummed in the manifest."""
+        """Queue ``data`` to be written into the active run folder as ``name`` (``stem-2.ext``,
+        ``-3`` ... if it exists; never overwrites). Written by the background writer, never on the
+        caller's (poll) thread. False when not recording. Not checksummed in the manifest."""
         run_dir = self.run_dir
         if run_dir is None:
             return False
+        self._queue.put(("attach", (run_dir, name, data)))
+        return True
+
+    def _write_attachment(self, run_dir: Path, name: str, data: bytes) -> None:
+        """Runs ONLY on the writer thread."""
         stem, dot, ext = name.rpartition(".")
         if not dot:
             stem, ext = name, ""
@@ -346,7 +352,6 @@ class TelemetryRecorder:
             path = run_dir / (f"{stem}-{n}.{ext}" if ext else f"{stem}-{n}")
             n += 1
         path.write_bytes(data)
-        return True
 
     def _writer_loop(self) -> None:
         """Drain the row queue to disk until stopped AND empty, so no queued row is lost on stop."""
@@ -360,6 +365,8 @@ class TelemetryRecorder:
                     self._write_roi_rows(payload)
                 elif kind == "schedule":
                     self._write_sched_rows(payload)
+                elif kind == "attach":
+                    self._write_attachment(*payload)
                 else:
                     self._write_row(payload)
             except Exception:  # noqa: BLE001 - a failed write must not kill the writer thread
